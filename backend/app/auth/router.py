@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+
 from app.auth.schemas import Login, Register
 from app.core.database import Session
 from app.core.security import current_user, passwords, set_session

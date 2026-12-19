@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from decimal import Decimal
+
 from app.core.exceptions import Conflict
 
 WINDOW = timedelta(seconds=120)

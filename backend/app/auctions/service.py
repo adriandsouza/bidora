@@ -1,12 +1,15 @@
 from decimal import Decimal
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.auctions.models import Auction, Bid
 from app.auctions.rules import extended_deadline, minimum_bid, validate_open
 from app.catalogue.models import Product
 from app.core.exceptions import Conflict
 from app.orders.models import Order, OrderItem
 from app.users.models import User
+
 
 async def place_bid(session: AsyncSession, auction_id: int, user_id: int, amount: Decimal, key: str) -> int:
     async with session.begin():

@@ -1,9 +1,11 @@
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
+
 import jwt
 from fastapi import Depends, HTTPException, Request, Response
 from pwdlib import PasswordHash
 from sqlalchemy import select
+
 from app.core.config import settings
 from app.core.database import Session
 from app.users.models import User

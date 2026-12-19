@@ -8,6 +8,8 @@ from app.users import models as users
 from app.catalogue import models as catalogue
 from app.auctions import models as auctions
 from app.orders import models as orders
+from app.cart import models as cart
+from app.ai.embeddings import models as embeddings
 
 revision = "0001"
 down_revision = None

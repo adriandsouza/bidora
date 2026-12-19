@@ -2,10 +2,12 @@ import asyncio
 import json
 from decimal import Decimal
 from typing import Annotated
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+
 from app.auctions.models import Auction, Bid
 from app.auctions.rules import minimum_bid
 from app.auctions.service import place_bid

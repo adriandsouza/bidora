@@ -1,9 +1,12 @@
 from datetime import datetime
 from decimal import Decimal
+
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Numeric, String, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
+
 from app.core.database import Base
+
 
 class Category(Base):
     __tablename__ = "categories"

@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: EmailStr

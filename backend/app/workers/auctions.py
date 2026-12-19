@@ -1,7 +1,9 @@
 import asyncio
 import logging
+
 from app.auctions.service import close_expired
 from app.core.database import Session
+
 
 async def run():
     while True:

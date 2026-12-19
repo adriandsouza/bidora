@@ -1,11 +1,16 @@
+from app.auctions.router import router as auction_router
+from app.auth.router import router as auth_router
+from app.core.config import settings
+from app.core.exceptions import Conflict
+from app.cart.router import router as cart_router
+from app.orders.router import router as orders_router
+from app.catalogue.router import router as catalogue_router
 from secrets import compare_digest
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from app.auth.router import router as auth_router
-from app.auctions.router import router as auction_router
-from app.core.config import settings
-from app.core.exceptions import Conflict
+
 
 app = FastAPI(title="Bidora", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins, allow_credentials=True, allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"])
@@ -30,3 +35,10 @@ async def health():
 
 app.include_router(auth_router)
 app.include_router(auction_router)
+
+
+app.include_router(cart_router)
+app.include_router(orders_router)
+
+
+app.include_router(catalogue_router)
