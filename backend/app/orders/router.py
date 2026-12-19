@@ -11,28 +11,67 @@ from app.orders.service import checkout, pay
 from app.users.models import User
 
 router = APIRouter(prefix="/api/orders", tags=["Orders"])
+
+
 class Payment(BaseModel):
     fail: bool = False
 
+
 @router.post("/checkout")
-async def purchase(body: Payment, idempotency_key: Annotated[str, Header(min_length=8,max_length=100)], user: User = Depends(current_user)):
+async def purchase(
+    body: Payment,
+    idempotency_key: Annotated[str, Header(min_length=8, max_length=100)],
+    user: User = Depends(current_user),
+):
     async with Session() as session:
         return {"order_id": await checkout(session, user.id, idempotency_key, body.fail)}
+
 
 @router.get("")
 async def orders(user: User = Depends(current_user)):
     async with Session() as session:
-        rows = (await session.scalars(select(Order).where(Order.user_id == user.id).order_by(Order.id.desc()))).all()
-        return [{"id": o.id, "total": str(o.total), "status": o.status, "auction_id": o.auction_id, "created_at": o.created_at} for o in rows]
+        rows = (
+            await session.scalars(
+                select(Order).where(Order.user_id == user.id).order_by(Order.id.desc())
+            )
+        ).all()
+        return [
+            {
+                "id": o.id,
+                "total": str(o.total),
+                "status": o.status,
+                "auction_id": o.auction_id,
+                "created_at": o.created_at,
+            }
+            for o in rows
+        ]
+
 
 @router.get("/{order_id}")
 async def detail(order_id: int, user: User = Depends(current_user)):
     async with Session() as session:
-        o = await session.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.id))
+        o = await session.scalar(
+            select(Order).where(Order.id == order_id, Order.user_id == user.id)
+        )
         if o is None:
             raise HTTPException(404, "Order not found")
         items = (await session.scalars(select(OrderItem).where(OrderItem.order_id == o.id))).all()
-        return {"id": o.id, "total": str(o.total), "status": o.status, "created_at": o.created_at, "items": [{"title": i.title, "quantity": i.quantity, "unit_price": str(i.unit_price), "product_id": i.product_id} for i in items]}
+        return {
+            "id": o.id,
+            "total": str(o.total),
+            "status": o.status,
+            "created_at": o.created_at,
+            "items": [
+                {
+                    "title": i.title,
+                    "quantity": i.quantity,
+                    "unit_price": str(i.unit_price),
+                    "product_id": i.product_id,
+                }
+                for i in items
+            ],
+        }
+
 
 @router.post("/{order_id}/pay")
 async def payment(order_id: int, body: Payment, user: User = Depends(current_user)):

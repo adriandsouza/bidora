@@ -14,5 +14,6 @@ async def run():
             logging.exception("auction_closure_failed")
         await asyncio.sleep(1)
 
+
 if __name__ == "__main__":
     asyncio.run(run())

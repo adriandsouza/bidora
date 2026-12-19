@@ -1,0 +1,319 @@
+import asyncio
+from datetime import timedelta
+from decimal import Decimal
+from uuid import uuid4
+
+import httpx
+import pytest
+import pytest_asyncio
+from sqlalchemy import func, select
+
+from app.auctions.models import Auction
+from app.auctions.service import close_expired, place_bid
+from app.cart.models import Cart, CartItem
+from app.catalogue.models import Category, Product
+from app.core.database import Session
+from app.core.exceptions import Conflict
+from app.core.security import passwords
+from app.main import app
+from app.orders.models import Order
+from app.orders.service import checkout, pay
+from app.users.models import User
+
+
+@pytest_asyncio.fixture
+async def fixture():
+    async with Session.begin() as s:
+        suffix = uuid4().hex
+        users = [
+            User(
+                email=f"{suffix}{i}@example.com",
+                name=f"Buyer {i}",
+                role="BUYER",
+                password_hash=passwords.hash("TestingPassword!123"),
+            )
+            for i in range(2)
+        ]
+        c = Category(name=suffix)
+        s.add_all([c, *users])
+        await s.flush()
+        p = Product(
+            category_id=c.id,
+            title="Test product " + suffix,
+            description="Test description",
+            price=Decimal("1000"),
+            stock=1,
+            listing_type="AUCTION_WITH_BUY_NOW",
+        )
+        s.add(p)
+        await s.flush()
+        now = await s.scalar(select(func.clock_timestamp()))
+        a = Auction(
+            product_id=p.id,
+            start_time=now - timedelta(minutes=1),
+            end_time=now + timedelta(hours=1),
+            starting_price=Decimal("100"),
+            minimum_increment=Decimal("10"),
+        )
+        s.add(a)
+        await s.flush()
+        return a.id, p.id, [u.id for u in users]
+
+
+async def bid(a, u, amount="100", request=None):
+    async with Session() as s:
+        return await place_bid(s, a, u, Decimal(amount), request or uuid4().hex)
+
+
+async def modify(a, **values):
+    async with Session.begin() as s:
+        row = await s.get(Auction, a)
+        for k, v in values.items():
+            setattr(row, k, v)
+
+
+async def cart_for(user, p):
+    async with Session.begin() as s:
+        cart = Cart(user_id=user)
+        s.add(cart)
+        await s.flush()
+        s.add(CartItem(cart_id=cart.id, product_id=p, quantity=1))
+
+
+async def buy(user, request=None, fail=False):
+    async with Session() as s:
+        return await checkout(s, user, request or uuid4().hex, fail)
+
+
+@pytest.mark.parametrize("state", ["future", "expired", "closed"])
+async def test_ineligible_auctions(fixture, state):
+    a, _, users = fixture
+    async with Session.begin() as s:
+        now = await s.scalar(select(func.clock_timestamp()))
+    await modify(
+        a,
+        **(
+            {"start_time": now + timedelta(minutes=5)}
+            if state == "future"
+            else {"end_time": now - timedelta(seconds=1)}
+            if state == "expired"
+            else {"status": "NO_SALE"}
+        ),
+    )
+    with pytest.raises(Conflict):
+        await bid(a, users[0])
+
+
+async def test_increment_and_invalid_bid(fixture):
+    a, _, users = fixture
+    await bid(a, users[0])
+    with pytest.raises(Conflict):
+        await bid(a, users[1], "109.99")
+    await bid(a, users[1], "110")
+    async with Session() as s:
+        assert (await s.get(Auction, a)).highest_bid == Decimal("110")
+
+
+async def test_bid_retry_and_key_mismatch(fixture):
+    a, _, users = fixture
+    first = await bid(a, users[0], request="retry-key")
+    assert await bid(a, users[0], request="retry-key") == first
+    with pytest.raises(Conflict):
+        await bid(a, users[0], "110", request="retry-key")
+
+
+@pytest.mark.parametrize("seconds,extends", [(119, True), (121, False)])
+async def test_anti_sniping(fixture, seconds, extends):
+    a, _, users = fixture
+    async with Session() as s:
+        now = await s.scalar(select(func.clock_timestamp()))
+    end = now + timedelta(seconds=seconds)
+    await modify(a, end_time=end)
+    await bid(a, users[0])
+    async with Session() as s:
+        assert (await s.get(Auction, a)).end_time == end + (
+            timedelta(seconds=120) if extends else timedelta()
+        )
+
+
+async def test_rejected_bid_never_extends(fixture):
+    a, _, users = fixture
+    async with Session() as s:
+        now = await s.scalar(select(func.clock_timestamp()))
+    end = now + timedelta(seconds=60)
+    await modify(a, end_time=end)
+    with pytest.raises(Conflict):
+        await bid(a, users[0], "99")
+    async with Session() as s:
+        assert (await s.get(Auction, a)).end_time == end
+
+
+@pytest.mark.parametrize(
+    "reserve,has_bid,sold", [(None, False, False), ("100", True, True), ("500", True, False)]
+)
+async def test_closure_reserve_and_idempotency(fixture, reserve, has_bid, sold):
+    a, p, users = fixture
+    if has_bid:
+        await bid(a, users[0])
+    async with Session() as s:
+        now = await s.scalar(select(func.clock_timestamp()))
+    await modify(
+        a, end_time=now - timedelta(seconds=1), reserve_price=Decimal(reserve) if reserve else None
+    )
+
+    async def close():
+        async with Session() as s:
+            return await close_expired(s)
+
+    await asyncio.gather(close(), close())
+    await close()
+    async with Session() as s:
+        assert (await s.get(Auction, a)).status == ("SOLD" if sold else "NO_SALE")
+        assert await s.scalar(
+            select(func.count()).select_from(Order).where(Order.auction_id == a)
+        ) == int(sold)
+
+
+async def test_concurrent_different_bids(fixture):
+    a, _, users = fixture
+    results = await asyncio.gather(
+        bid(a, users[0], "100"), bid(a, users[1], "110"), return_exceptions=True
+    )
+    assert any(isinstance(x, int) for x in results)
+    async with Session() as s:
+        assert (await s.get(Auction, a)).highest_bid == Decimal("110")
+
+
+async def test_checkout_idempotency_and_payment(fixture):
+    a, p, users = fixture
+    await cart_for(users[0], p)
+    order = await buy(users[0], request="checkout-retry")
+    assert await buy(users[0], request="checkout-retry") == order
+    async with Session() as s:
+        await pay(s, order, users[0], False)
+    async with Session() as s:
+        assert (await s.get(Product, p)).stock == 0
+        assert (await s.get(Auction, a)).status == "SOLD"
+    with pytest.raises(Conflict):
+        await bid(a, users[1])
+
+
+async def test_failed_checkout_rolls_back(fixture):
+    a, p, users = fixture
+    await cart_for(users[0], p)
+    with pytest.raises(Conflict):
+        await buy(users[0], fail=True)
+    async with Session() as s:
+        assert (await s.get(Product, p)).stock == 1
+        assert (await s.get(Auction, a)).status == "OPEN"
+        assert (
+            await s.scalar(select(func.count()).select_from(Order).where(Order.user_id == users[0]))
+            == 0
+        )
+
+
+async def test_stock_race(fixture):
+    a, p, users = fixture
+    async with Session.begin() as s:
+        auction = await s.get(Auction, a)
+        await s.delete(auction)
+        product = await s.get(Product, p)
+        product.listing_type = "FIXED_PRICE"
+    for u in users:
+        await cart_for(u, p)
+    results = await asyncio.gather(*(buy(u) for u in users), return_exceptions=True)
+    assert sum(isinstance(x, int) for x in results) == 1
+    async with Session() as s:
+        assert (await s.get(Product, p)).stock == 0
+
+
+async def test_bid_races_buy_now(fixture):
+    a, p, users = fixture
+    await cart_for(users[1], p)
+    await asyncio.gather(bid(a, users[0]), buy(users[1]), return_exceptions=True)
+    async with Session() as s:
+        auction = await s.get(Auction, a)
+        assert auction.status == "SOLD"
+        assert (await s.get(Product, p)).stock == 0
+        assert (
+            await s.scalar(select(func.count()).select_from(Order).where(Order.user_id == users[1]))
+            == 1
+        )
+
+
+async def test_bid_races_closure(fixture):
+    a, _, users = fixture
+    async with Session() as s:
+        now = await s.scalar(select(func.clock_timestamp()))
+    await modify(a, end_time=now - timedelta(seconds=1))
+
+    async def close():
+        async with Session() as s:
+            await close_expired(s)
+
+    results = await asyncio.gather(bid(a, users[0]), close(), return_exceptions=True)
+    assert isinstance(results[0], Conflict)
+    async with Session() as s:
+        assert (await s.get(Auction, a)).status == "NO_SALE"
+
+
+async def test_authorization_and_isolation(fixture):
+    _, p, users = fixture
+    await cart_for(users[0], p)
+    order = await buy(users[0])
+    async with Session() as s:
+        user = await s.get(User, users[1])
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Origin": "http://localhost:8080"},
+    ) as client:
+        assert (await client.get("/api/admin/products")).status_code == 401
+        response = await client.post(
+            "/api/auth/login", json={"email": user.email, "password": "TestingPassword!123"}
+        )
+        assert response.status_code == 200
+        assert (await client.get("/api/admin/products")).status_code == 403
+        assert (await client.get(f"/api/orders/{order}")).status_code == 404
+        assert (await client.get("/api/cart")).json()["items"] == []
+        assert (await client.put(f"/api/cart/{p}", json={"quantity": 1})).status_code == 403
+
+
+async def test_ai_invalid_response_fallback(monkeypatch):
+    from app.ai.providers.clients import OllamaProvider
+
+    async def invalid(*args, **kwargs):
+        return "not-json"
+
+    monkeypatch.setattr(OllamaProvider, "generate", invalid)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/api/products", params={"q": "test", "smart": "true"})
+        assert response.status_code == 200
+        assert response.json()["ai_fallback"] is True
+
+
+async def test_ai_timeout_fallback(monkeypatch):
+    from app.ai.providers.clients import OllamaProvider
+
+    async def timeout(*args, **kwargs):
+        raise TimeoutError()
+
+    monkeypatch.setattr(OllamaProvider, "generate", timeout)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        assert (await client.get("/api/products", params={"q": "test", "smart": "true"})).json()[
+            "ai_fallback"
+        ] is True
+
+
+async def test_similar_excludes_current(fixture):
+    _, p, _ = fixture
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(f"/api/products/{p}/similar")
+        assert response.status_code == 200
+        assert all(item["id"] != p for item in response.json())

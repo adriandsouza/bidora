@@ -15,6 +15,10 @@ class SearchIntent(BaseModel):
 
     @model_validator(mode="after")
     def price_range(self):
-        if self.min_price is not None and self.max_price is not None and self.min_price > self.max_price:
+        if (
+            self.min_price is not None
+            and self.max_price is not None
+            and self.min_price > self.max_price
+        ):
             raise ValueError("Invalid price range")
         return self

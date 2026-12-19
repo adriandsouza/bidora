@@ -17,7 +17,11 @@ from app.core.database import Base
 
 class Order(Base):
     __tablename__ = "orders"
-    __table_args__ = (UniqueConstraint("user_id", "request_key"), CheckConstraint("total > 0"), CheckConstraint("status IN ('PENDING_PAYMENT','PAID')"))
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_key"),
+        CheckConstraint("total > 0"),
+        CheckConstraint("status IN ('PENDING_PAYMENT','PAID')"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     auction_id: Mapped[int | None] = mapped_column(ForeignKey("auctions.id"), unique=True)
@@ -26,6 +30,7 @@ class Order(Base):
     currency: Mapped[str] = mapped_column(String(3), default="INR")
     total: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
 
 class OrderItem(Base):
     __tablename__ = "order_items"

@@ -9,8 +9,11 @@ async def run():
         try:
             await backfill()
         except Exception as error:
-            logging.getLogger(__name__).warning("embedding_backfill_unavailable: %s", type(error).__name__)
+            logging.getLogger(__name__).warning(
+                "embedding_backfill_unavailable: %s", type(error).__name__
+            )
         await asyncio.sleep(30)
+
 
 if __name__ == "__main__":
     asyncio.run(run())

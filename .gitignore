@@ -11,3 +11,6 @@ playwright-report/
 test-results/
 *.log
 .DS_Store
+
+.pnpm-store/
+*.tsbuildinfo

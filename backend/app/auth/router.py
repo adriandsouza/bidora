@@ -10,12 +10,19 @@ from app.users.models import User
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 DUMMY_HASH = passwords.hash("dummy-account-password-for-timing")
 
+
 def public_user(user: User) -> dict:
     return {"id": user.id, "email": user.email, "name": user.name, "role": user.role}
 
+
 @router.post("/register", status_code=201)
 async def register(body: Register, response: Response):
-    user = User(email=str(body.email).lower(), name=body.name, password_hash=passwords.hash(body.password), role="BUYER")
+    user = User(
+        email=str(body.email).lower(),
+        name=body.name,
+        password_hash=passwords.hash(body.password),
+        role="BUYER",
+    )
     try:
         async with Session.begin() as session:
             session.add(user)
@@ -24,6 +31,7 @@ async def register(body: Register, response: Response):
         raise HTTPException(409, "Email is already registered") from error
     set_session(response, user)
     return public_user(user)
+
 
 @router.post("/login")
 async def login(body: Login, response: Response):
@@ -36,9 +44,11 @@ async def login(body: Login, response: Response):
     set_session(response, user)
     return public_user(user)
 
+
 @router.get("/me")
 async def me(user: User = Depends(current_user)):
     return public_user(user)
+
 
 @router.post("/logout", status_code=204)
 async def logout(response: Response, user: User = Depends(current_user)):

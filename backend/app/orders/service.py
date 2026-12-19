@@ -16,16 +16,39 @@ async def checkout(session: AsyncSession, user_id: int, key: str, fail: bool = F
     async with session.begin():
         # User lock serializes cart creation and all operations for this buyer.
         await session.scalar(select(User).where(User.id == user_id).with_for_update())
-        old = await session.scalar(select(Order).where(Order.user_id == user_id, Order.request_key == key))
+        old = await session.scalar(
+            select(Order).where(Order.user_id == user_id, Order.request_key == key)
+        )
         if old:
             return old.id
         cart = await session.scalar(select(Cart).where(Cart.user_id == user_id))
-        items = (await session.scalars(select(CartItem).where(CartItem.cart_id == cart.id))).all() if cart else []
+        items = (
+            (await session.scalars(select(CartItem).where(CartItem.cart_id == cart.id))).all()
+            if cart
+            else []
+        )
         if not items:
             raise Conflict("Your cart is empty")
         ids = sorted(item.product_id for item in items)
-        auctions = (await session.scalars(select(Auction).where(Auction.product_id.in_(ids)).order_by(Auction.id).with_for_update())).all()
-        products = {p.id: p for p in (await session.scalars(select(Product).where(Product.id.in_(ids)).order_by(Product.id).with_for_update())).all()}
+        auctions = (
+            await session.scalars(
+                select(Auction)
+                .where(Auction.product_id.in_(ids))
+                .order_by(Auction.id)
+                .with_for_update()
+            )
+        ).all()
+        products = {
+            p.id: p
+            for p in (
+                await session.scalars(
+                    select(Product)
+                    .where(Product.id.in_(ids))
+                    .order_by(Product.id)
+                    .with_for_update()
+                )
+            ).all()
+        }
         by_product = {a.product_id: a for a in auctions}
         now = await session.scalar(select(func.clock_timestamp()))
         total = Decimal("0")
@@ -52,14 +75,26 @@ async def checkout(session: AsyncSession, user_id: int, key: str, fail: bool = F
             if auction:
                 auction.status = "SOLD"
                 auction.revision += 1
-            session.add(OrderItem(order_id=order.id, product_id=p.id, auction_id=auction.id if auction else None, title=p.title, quantity=item.quantity, unit_price=p.price))
+            session.add(
+                OrderItem(
+                    order_id=order.id,
+                    product_id=p.id,
+                    auction_id=auction.id if auction else None,
+                    title=p.title,
+                    quantity=item.quantity,
+                    unit_price=p.price,
+                )
+            )
         await session.execute(delete(CartItem).where(CartItem.cart_id == cart.id))
         result = order.id
     return result
 
+
 async def pay(session: AsyncSession, order_id: int, user_id: int, fail: bool) -> None:
     async with session.begin():
-        order = await session.scalar(select(Order).where(Order.id == order_id, Order.user_id == user_id).with_for_update())
+        order = await session.scalar(
+            select(Order).where(Order.id == order_id, Order.user_id == user_id).with_for_update()
+        )
         if order is None:
             raise Conflict("Order does not exist")
         if order.status == "PAID":
