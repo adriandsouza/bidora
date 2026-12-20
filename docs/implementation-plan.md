@@ -10,3 +10,11 @@
 
 Mandatory features precede optional proxy bidding. No in-process mutex may determine
 auction correctness. Never report an unexecuted check as passing.
+
+## Final milestone status
+
+All seven implementation milestones have working deliverables. Local backend and
+browser checks pass; detailed evidence and unverified boundaries are recorded in
+verification.md. Optional proxy bidding and listing assistance were deliberately
+excluded. See README for known limitations rather than interpreting this as
+production readiness or a claim of complete verification on every platform.

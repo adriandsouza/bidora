@@ -1,0 +1,37 @@
+# Verification record
+
+Final local verification on 2026-12-20:
+
+- Python 3.12 in the isolated Docker test stack: 33 tests passed in 3.43s using
+  real PostgreSQL/pgvector; Ruff lint and format checks passed for 52 Python files.
+- This includes 20 independent-session identical bids and 20 concurrent HTTP bids,
+  each verifying one accepted result and one persisted row.
+- React strict TypeScript check, ESLint and production build passed.
+- Eight Playwright cases passed: discovery, two-browser bidding, declined/successful
+  checkout and external-asset blocking, each on desktop and mobile. Live bidding
+  fixtures are created through the protected admin API, independently of seed timers.
+- All application images built, fresh migrations ran and 36 products seeded.
+- All 36 real Ollama embeddings were stored. Real structured search returned
+  max_price=50000 with no fallback; similar-product retrieval returned stored products.
+- Ollama was stopped deliberately: keyword search returned fallback=true and a result.
+- Actual one-run-per-query local inference timings are in benchmark-local.json;
+  they are small-sample observations, not representative performance claims.
+
+Unverified: hosted inference/comparative benchmarks without a supplied key, remote
+GitHub Actions execution, and a full computer-disconnected restart. Photos/fonts
+are bundled; browser external-request blocking is covered by the offline-assets case.
+Proxy bidding and seller listing assistance are optional and not implemented.
+
+Reproducible isolated backend verification (Docker only):
+
+```sh
+docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from tests
+docker compose -f docker-compose.test.yml down -v
+```
+
+The second command deletes only the dedicated disposable test project's data.
+
+Final browser suite: 8 passed in 10.2s. TypeScript and ESLint were rerun successfully.
+Compose startup, health, migration 0002 and 36 seeded embeddings were checked again
+after the environment restart. Browser tests create additional demonstration listings
+and consume stock; the seed itself still contains 36 products. No remote was pushed.

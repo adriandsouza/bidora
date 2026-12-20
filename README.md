@@ -1,101 +1,237 @@
-# Bidora — implementation in progress
+# Bidora
 
-Bidora is intended to be an INR marketplace with fixed-price purchases and live auctions.
-**This repository is incomplete and is not submission-ready.** Development was blocked
-by unavailable Docker access and Python dependency downloads in the execution environment.
+A local-first INR marketplace with fixed-price purchases, live auctions and practical
+AI-assisted discovery. The modular FastAPI backend uses PostgreSQL row locks for
+bids, stock allocation and closure; the React storefront updates through SSE.
 
-## Current implementation
+![Bidora desktop storefront](docs/screenshots/desktop.png)
 
-- Python 3.12 dependency manifest with pinned direct dependencies.
-- SQLAlchemy async PostgreSQL models for users, categories, products, images,
-  auctions, bids, orders and order items; initial Alembic migration.
-- Buyer registration, Argon2 hashing, JWT cookies, session revocation, CSRF origin
-  and double-submit checks, and an admin authorization dependency.
-- Transactional manual bidding using `SELECT FOR UPDATE`, database time after locking,
-  minimum increments, unique accepted amounts, idempotency keys and anti-sniping.
-- Idempotent auction closure with `SKIP LOCKED`, reserve evaluation and pending winner orders.
-- Public masked bid history and SSE using one-second PostgreSQL snapshot reconciliation.
-- Ten executable rule tests; an **unexecuted** 20-session PostgreSQL concurrency test.
+## Run
 
-## Actual verification
-
-On 2026-12-19:
-
-```text
-PYTHONPATH=backend python3 -m unittest discover -s backend/tests/unit -v
-Ran 10 tests — OK
-python3 -m compileall -q backend
-Passed syntax compilation (host Python 3.14; Python 3.12 runtime unverified)
-python3 -m pytest backend/tests/integration -q
-Blocked: No module named pytest
-```
-
-Docker returned permission denied connecting to `/var/run/docker.sock`. PyPI
-requests failed DNS resolution. No database migration, HTTP application startup,
-concurrency test, container build or inference was verified. No benchmark results
-or screenshots exist.
-
-## Backend development once prerequisites are available
-
-Requires Python 3.12, uv and an isolated PostgreSQL database with pgvector installed.
-The full `docker compose up --build` workflow does **not yet exist**.
+Install Docker Engine/Desktop with the Compose plugin (Compose 2.24+). No local
+Python, Node, PostgreSQL or Ollama installation is required.
 
 ```sh
-cd backend
-uv sync
-# Set DATABASE_URL to a dedicated development database.
-# Set JWT_SECRET to a locally generated random secret, at least 32 bytes.
+docker compose up --build
+```
+
+Open **http://localhost:8080**. Swagger: **http://localhost:8080/docs**.
+Marketplace startup does not wait for model downloads. Initial language and embedding
+models total about 2.2GB, plus container/dependency downloads. CPU inference needs
+no GPU; allow around 8GB RAM minimum, preferably 12GB+. Persistent volumes retain
+PostgreSQL data, models and the generated local JWT signing key.
+
+`docker compose up -d --build` starts in the background. To stop without deleting
+state: `docker compose down`. Never add `-v` unless you intend to delete demo data.
+The repository has no external push or hosted deployment.
+
+## Local demonstration accounts
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | admin@bidora.example.com | BidoraDemo!2026 |
+| Buyer | aanya@bidora.example.com | BidoraDemo!2026 |
+| Buyer | rohan@bidora.example.com | BidoraDemo!2026 |
+
+These are local-only fictional accounts. Disable demo seeding for a shared deployment
+and provision real identities and secrets separately. Public registration always
+creates buyers; there is no buyer-accessible role promotion endpoint.
+
+## Configuration
+
+Compose works without an `.env` file. Copy `.env.example` to `.env` to override values.
+Do not commit `.env` or hosted API keys. For production, supply a strong JWT_SECRET,
+replace the local PostgreSQL password, set COOKIE_SECURE=true behind HTTPS, restrict
+ALLOWED_ORIGINS to your actual browser origin and set SEED_DEMO=false. The application
+is a take-home demonstration, not a production payment processor.
+
+Generation and embeddings are independently configurable with AI_PROVIDER and
+EMBEDDING_PROVIDER (`ollama` or `hosted`). See [AI documentation](docs/ai.md) for model
+identity, hosted settings and timeout behavior. `/api/ai/status` reports readiness
+and embedding coverage. No hosted provider key is required for local operation.
+
+## Features
+
+- Registration, login, logout with server-side session revocation, role checks,
+  Argon2 passwords, HttpOnly JWT cookies, Origin and CSRF protection.
+- Catalogue filtering by category, price and listing type; keyword/semantic search,
+  sorting and pagination; specifications, local photos and responsive product details.
+- Protected product creation/editing and auction configuration. Existing auction
+  rules cannot be edited once bidding starts; sold auctions cannot be reopened.
+- Manual bidding, scoped request idempotency, minimum increments, anti-sniping,
+  masked history, live snapshots and fallback polling.
+- Recoverable auction-closing worker, reserve evaluation, unique winner allocation,
+  My Bids, My Wins and mock winner payment.
+- Persistent bag, quantity updates, atomic checkout, fixed-stock and Buy Now race
+  protection, payment decline simulation and private order history/detail.
+- Ollama structured search, pgvector recommendations, hosted adapters, source
+  fingerprints, embedding regeneration and graceful model-offline behavior.
+- 36 products across six categories, balanced listing types, seeded bid histories,
+  reserve/no-reserve examples and short demonstration auctions.
+- uv/pnpm lockfiles, Docker Compose, CI checks and PostgreSQL/browser tests.
+
+## Architecture
+
+```mermaid
+flowchart LR
+ Browser[React + TypeScript] --> Nginx[nginx]
+ Nginx --> API[FastAPI modular monolith]
+ API --> DB[(PostgreSQL + pgvector)]
+ API --> AI[Ollama / hosted HTTP]
+ Worker[Closure worker] --> DB
+ Backfill[Embedding worker] --> DB
+ Backfill --> AI
+```
+
+Domain tables and relationships, constraints/index rationale and module boundaries
+are documented in [architecture.md](docs/architecture.md). The ER diagram is there.
+Python follows explicit domain services rather than generic repository inheritance.
+
+## Auction correctness
+
+An auction starts in OPEN, with start_time determining when bids may begin. Its
+terminal states are SOLD and NO_SALE. OPEN → SOLD happens at successful Buy Now or
+reserve-met expiry; OPEN → NO_SALE happens at expiry without an eligible winner.
+Bids require `start_time <= database_time < end_time` and are rejected after the
+deadline even if the worker has not run yet.
+
+Each bid transaction locks the auction with SELECT FOR UPDATE and then reads
+clock_timestamp(), ensuring time spent waiting for a lock does not grant a late bid.
+The first accepted amount may equal the starting price. Later amounts require the
+current highest plus increment. A unique auction/amount constraint is a second
+safeguard. A duplicate retry key returns its prior accepted bid; reusing it with a
+different amount conflicts. HTTP 409 reports the latest price/minimum for low bids.
+
+A valid bid in the final 120 seconds, including the exact boundary, extends the
+existing deadline by exactly 120 seconds. Rejected bids never extend it. Subsequent
+bids can extend again when they enter the new final window. The worker scans roughly
+every second with row locks and SKIP LOCKED, rechecks expiry, and creates a unique
+pending-payment winner order only if reserve is met. Its work recovers after restart.
+
+Checkout serializes each buyer's cart operations, locks auction IDs ascending, then
+product IDs ascending. It rereads prices and inventory and commits paid order items,
+stock decrements and any Buy Now closure together. Failed mock payments roll back.
+A bag item never reserves stock. Hybrid Buy Now remains available after bids until
+sale/expiry; an accepted bid does not disable it. Repeat successful checkout keys
+return the same order. Repeat payment on a paid order is a no-op.
+
+SSE sends committed PostgreSQL snapshots every second and reconciles on reconnect;
+3-second client polling is a fallback. Connections are released between snapshots,
+not held for the browser lifetime. Server timestamps correct countdown clock skew.
+This deliberately favors a simple database-backed design over WebSockets. At larger
+scale, LISTEN/NOTIFY fanout would reduce repeated per-client reads.
+
+See [concurrency.md](docs/concurrency.md) for further details.
+
+## Demo workflow
+
+The initial seed is idempotent. Three unbid furniture auctions initially end in
+3, 6 and 9 minutes. Model downloads do not delay marketplace startup, so reset the
+unbid demo timers immediately before recording:
+
+```sh
+docker compose exec backend uv run python -m app.seed --reset-demo
+```
+
+The reset only touches tagged unbid, unsold auctions and preserves unrelated data.
+It will not erase real accepted bids to recreate a timer. For a previously bid demo,
+create another short auction in the admin page. Follow the [seven-minute demo script](docs/demo-script.md).
+[Interview preparation](docs/interview-preparation.md) explains the design for Node.js engineers.
+
+## Tests and verification
+
+Python tests require a disposable migrated PostgreSQL database with pgvector, not
+SQLite. From `backend`, with uv and Python 3.12 installed:
+
+```sh
+uv sync --locked
+export DATABASE_URL="$BIDORA_TEST_DATABASE_URL"
+export JWT_SECRET="isolated-test-only-secret-not-for-deployment"
 uv run alembic upgrade head
-uv run uvicorn app.main:app --reload
-```
-
-Swagger is available at `http://localhost:8000/docs` after successful startup.
-In a second shell with the same configuration:
-
-```sh
-cd backend
-uv run python -m app.workers.auctions
-```
-
-Use a separate disposable database for integration tests:
-
-```sh
-cd backend
-DATABASE_URL="$BIDORA_TEST_DATABASE_URL" uv run alembic upgrade head
-DATABASE_URL="$BIDORA_TEST_DATABASE_URL" uv run pytest
+uv run pytest -q
 uv run ruff check .
 uv run ruff format --check .
 ```
 
-Integration tests insert uniquely named fixtures; destroy the disposable test
- database afterward. They must never run against a shared or production database.
+Do not point test commands at a shared/demo database: integration tests insert
+fixtures and closure scans process expired rows. CI provisions its own database.
+A Docker-only suite creates a separate disposable PostgreSQL service:
 
-## Coverage and remaining implementation
+```sh
+docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from tests
+docker compose -f docker-compose.test.yml down -v
+```
 
-| Requirement | Status |
+From `frontend`:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm lint
+pnpm build
+pnpm exec playwright install --with-deps chromium
+PLAYWRIGHT_BASE_URL=http://localhost:8080 pnpm test:e2e
+```
+
+Run Compose first for browser tests. They use local demo users, consume some fixed
+stock and add accepted bids; they must run against development data. Test projects
+cover desktop and mobile, two independent buyer contexts and mock checkout failure.
+The UI tests also prohibit external asset requests.
+
+Actual executed checks and their limits are recorded in [verification.md](docs/verification.md).
+Screenshots are real Playwright captures, not mockups. GitHub Actions is configured;
+its remote execution has not been observed because this repository has not been pushed.
+
+## AI, offline operation and limitations
+
+Both mandatory AI features ran against real local inference: structured search
+returned an INR ceiling of 50000 for “red leather sofa under 50k”, and all 36 products
+received real embeddings. Similar-product retrieval returned actual stored products.
+Stopping Ollama was tested: ordinary keyword search continued with a fallback indicator.
+Initial language model load can exceed the default budget on slower CPUs; the UI
+remains usable and the budget is configurable.
+
+After image/model/dependency downloads and Docker builds, `docker compose up -d`
+reuses local images and volumes. Fonts, photographs and browser code are bundled.
+An external-request-blocking browser test verifies storefront assets; a complete
+machine-disconnected restart has not been performed. Hosted operation needs internet.
+
+Known trade-offs: exact vector scans suit this catalogue; SSE currently polls the DB;
+orders have mock payments without shipping/tax/refund flows or payment-expiry policy;
+photos are representative and some listings share category imagery; product galleries
+support multiple stored images but the admin form currently selects one local image;
+admin specifications use an editable JSON object. Proxy bidding and the optional
+listing assistant are not implemented. Hosted inference is implemented but unverified
+without credentials. See [AI docs](docs/ai.md) for the reproducible benchmark command.
+
+With another week: expand end-to-end authorization/admin cases, add bounded login
+throttling and password-work offloading, tracing/metrics, richer image management,
+semantic relevance evaluation, payment expiry and sale reason tracking; adopt
+LISTEN/NOTIFY only after measuring connection demand. Proxy bidding needs a separate,
+fully tested deterministic resolution design.
+
+## Requirements coverage
+
+| Area | Delivered / verification |
 |---|---|
-| Modular backend structure | Partial |
-| Normalized schema and migration | Partial; not executed; cart, embeddings and proxy tables absent |
-| Cookie authentication and authorization | Implemented backend; runtime unverified |
-| Manual bidding, anti-sniping, idempotency | Implemented; rule tests pass; database behavior unverified |
-| Closure and winner allocation | Implemented; unverified |
-| SSE snapshots and masked history | Implemented; unverified |
-| Catalogue query API, admin product management | Missing |
-| Cart, Buy Now, checkout and payment | Missing |
-| AI providers, semantic search, recommendations | Missing |
-| Seed data, images, demo accounts | Missing |
-| React frontend and Playwright | Missing |
-| Docker Compose, CI, dependency lockfiles | Missing |
-| Full concurrency suite | Missing beyond one unexecuted test |
-| Submission documentation and demo | Incomplete |
-| Optional proxy bidding | Not implemented |
+| Stack, modules, normalized schema | Implemented; migrations executed on PostgreSQL |
+| Authentication and authorization | Implemented; buyer/admin and order isolation tested |
+| Catalogue and admin | Implemented; discovery and admin API fixture creation exercised |
+| Bids and anti-sniping | Implemented; increment, timing, retries and 20-way races tested |
+| Closure, reserve and winner payment | Implemented; closure and unique allocation tested |
+| SSE and fallback polling | Implemented; two independent buyers verified |
+| Cart, Buy Now and checkout | Implemented; stock races, conflicts and rollback tested |
+| Structured search and recommendations | Real local inference and pgvector retrieval verified |
+| Hosted AI adapter | Implemented; unverified without credentials |
+| Compose, seed, models and persistence | Built and started; migrations, seed and 36 embeddings verified |
+| Frontend quality | Strict TS, ESLint, build and 8 desktop/mobile browser cases pass |
+| CI | Configured; remote execution unverified |
+| Offline operation | Local assets verified with external requests blocked; full disconnected restart unverified |
+| Documentation and benchmark | Included; measured local results committed |
+| Proxy bidding / proxy configuration schema | Optional bonus not implemented |
+| Seller listing assistant | Optional feature not implemented |
 
-There are no demo credentials yet. No application has been deployed or pushed.
-
-## Architectural notes
-
-See [concurrency](docs/concurrency.md) and the [implementation plan](docs/implementation-plan.md).
-The migration currently imports live model metadata: before submission, replace it
-with a frozen explicit Alembic schema so future model edits cannot change historical
-migration behavior. Further review must standardize all error responses, add structured
-logging, validate production configuration and exercise authentication failure cases.
+Before submission: review the documented UI/data trade-offs, record the demo with
+fresh unbid timers, and optionally configure hosted credentials to run its adapter
+and comparative benchmark. Confirm whether the evaluator requires a disconnected
+restart beyond the local-asset/offline-provider checks already performed.

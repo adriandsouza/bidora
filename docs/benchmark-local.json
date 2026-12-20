@@ -1,0 +1,35 @@
+[
+  {
+    "provider": "local",
+    "query": "Red leather sofa under 50k",
+    "runs": 1,
+    "valid_schema_responses": 1,
+    "seconds": [
+      9.452239327999905
+    ],
+    "median_seconds": 9.452239327999905,
+    "errors": []
+  },
+  {
+    "provider": "local",
+    "query": "Wireless headphones below 10000",
+    "runs": 1,
+    "valid_schema_responses": 1,
+    "seconds": [
+      4.061781050999798
+    ],
+    "median_seconds": 4.061781050999798,
+    "errors": []
+  },
+  {
+    "provider": "local",
+    "query": "Auctions ending soon under 20000",
+    "runs": 1,
+    "valid_schema_responses": 1,
+    "seconds": [
+      7.759635110999625
+    ],
+    "median_seconds": 7.759635110999625,
+    "errors": []
+  }
+]
