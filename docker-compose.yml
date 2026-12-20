@@ -1,6 +1,8 @@
 name: bidora
 x-backend: &backend
-  build: ./backend
+  build:
+    context: ./backend
+    target: runtime
   environment: &environment
     DATABASE_URL: postgresql+psycopg://bidora:${POSTGRES_PASSWORD:-bidora-local-only}@postgres:5432/bidora
     JWT_SECRET: ${JWT_SECRET:-}
@@ -17,6 +19,7 @@ x-backend: &backend
     HOSTED_API_KEY: ${HOSTED_API_KEY:-}
     HOSTED_LLM_MODEL: ${HOSTED_LLM_MODEL:-gpt-4o-mini}
     HOSTED_EMBEDDING_MODEL: ${HOSTED_EMBEDDING_MODEL:-text-embedding-3-small}
+    ENVIRONMENT: ${ENVIRONMENT:-development}
     SEED_DEMO: ${SEED_DEMO:-true}
   volumes:
     - secrets:/data

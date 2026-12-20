@@ -48,12 +48,14 @@ async def serialize(session, rows):
     counts = dict(
         (await session.execute(select(Bid.auction_id, func.count()).group_by(Bid.auction_id))).all()
     )
+    now = await session.scalar(select(func.clock_timestamp()))
     gallery = {}
     for image in images:
         gallery.setdefault(image.product_id, []).append({"path": image.path, "alt": image.alt})
     return [
         {
             "id": p.id,
+            "server_time": now.isoformat(),
             "title": p.title,
             "description": p.description,
             "category": category,
@@ -175,6 +177,7 @@ async def products(
                 page=page,
                 size=size,
                 smart=False,
+                auction_only=auction_only,
             )
         if vector is not None and sort == "newest":
             stmt = stmt.order_by(ProductEmbedding.vector.cosine_distance(vector))

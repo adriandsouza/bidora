@@ -4,6 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://bidora:bidora-local-only@localhost:5432/bidora"
+    environment: str = "development"
     jwt_secret: str
     ai_provider: str = "ollama"
     embedding_provider: str = "ollama"

@@ -7,6 +7,7 @@ from sqlalchemy import func, select, text
 
 from app.auctions.models import Auction, Bid
 from app.catalogue.models import Category, Product, ProductImage
+from app.core.config import settings
 from app.core.database import Session
 from app.core.security import passwords
 from app.users.models import User
@@ -71,7 +72,31 @@ DATA = {
 }
 
 
+PHOTOS = {
+    "Marlow leather lounge chair": "chair",
+    "Ergo mesh office chair": "office-chair",
+    "Mango wood writing desk": "desk",
+    "Woven accent armchair": "accent-chair",
+    "Creator gaming laptop 16GB": "laptop",
+    "Pocket Bluetooth speaker": "speaker",
+    "Mechanical keyboard TKL": "keyboard",
+    "27 inch IPS monitor": "monitor",
+    "Mirrorless travel camera": "camera",
+    "Amber glass table lamp": "lamp",
+    "Handwoven wool rug": "rug",
+    "Ceramic pour-over coffee set": "coffee",
+    "Weekend canvas backpack": "backpack",
+    "Trail trekking shoes": "shoes",
+    "City commuter bicycle": "bicycle",
+    "Vintage film camera": "film-camera",
+    "Artisan chess board": "chess",
+    "Classic vinyl record collection": "vinyl",
+}
+
+
 async def seed(reset=False):
+    if reset and settings.environment != "development":
+        raise RuntimeError("Demo timer reset is development-only")
     async with Session.begin() as s:
         await s.execute(text("SELECT pg_advisory_xact_lock(719204)"))
         now = await s.scalar(select(func.clock_timestamp()))
@@ -101,9 +126,9 @@ async def seed(reset=False):
             return
         users = []
         for email, name, role in [
-            ("admin@bidora.test", "Bidora Admin", "ADMIN"),
-            ("aanya@bidora.test", "Aanya Shah", "BUYER"),
-            ("rohan@bidora.test", "Rohan Mehta", "BUYER"),
+            ("admin@bidora.example.com", "Bidora Admin", "ADMIN"),
+            ("aanya@bidora.example.com", "Aanya Shah", "BUYER"),
+            ("rohan@bidora.example.com", "Rohan Mehta", "BUYER"),
         ]:
             user = await s.scalar(select(User).where(User.email == email))
             if user is None:
@@ -144,7 +169,10 @@ async def seed(reset=False):
                 ]
                 s.add(
                     ProductImage(
-                        product_id=p.id, path=f"/images/{image}.jpg", alt=title, position=0
+                        product_id=p.id,
+                        path=f"/images/{PHOTOS.get(title, image)}.jpg",
+                        alt=title,
+                        position=0,
                     )
                 )
                 if kind != "FIXED_PRICE":

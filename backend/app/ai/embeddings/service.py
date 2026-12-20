@@ -51,7 +51,7 @@ async def backfill() -> int:
                 ],
                 sort_keys=True,
             )
-            if latest != source:
+            if latest != source or current.category_id != p.category_id:
                 continue
             await session.merge(
                 ProductEmbedding(

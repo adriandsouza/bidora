@@ -4,6 +4,7 @@ import time
 
 import httpx
 
+from app.ai.providers.base import EmbeddingProvider, LanguageProvider
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -91,9 +92,9 @@ class HostedProvider:
         return result["data"][0]["embedding"]
 
 
-def language():
+def language() -> LanguageProvider:
     return HostedProvider() if settings.ai_provider == "hosted" else OllamaProvider()
 
 
-def embeddings():
+def embeddings() -> EmbeddingProvider:
     return HostedProvider() if settings.embedding_provider == "hosted" else OllamaProvider()

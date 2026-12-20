@@ -19,6 +19,7 @@ class Product(Base):
     __table_args__ = (
         CheckConstraint("price > 0"),
         CheckConstraint("stock >= 0"),
+        CheckConstraint("listing_type = 'FIXED_PRICE' OR stock <= 1"),
         CheckConstraint("listing_type IN ('FIXED_PRICE','AUCTION','AUCTION_WITH_BUY_NOW')"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)

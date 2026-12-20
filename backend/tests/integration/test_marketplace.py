@@ -317,3 +317,39 @@ async def test_similar_excludes_current(fixture):
         response = await client.get(f"/api/products/{p}/similar")
         assert response.status_code == 200
         assert all(item["id"] != p for item in response.json())
+
+
+async def test_twenty_http_requests_one_accepted(fixture):
+    from app.auctions.models import Bid
+
+    a, _, users = fixture
+    async with Session() as s:
+        user = await s.get(User, users[0])
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Origin": "http://localhost:8080"},
+    ) as client:
+        login = await client.post(
+            "/api/auth/login", json={"email": user.email, "password": "TestingPassword!123"}
+        )
+        assert login.status_code == 200
+        headers = {"X-CSRF-Token": client.cookies["csrf"]}
+        gate = asyncio.Event()
+
+        async def attempt(i):
+            await gate.wait()
+            return await client.post(
+                f"/api/auctions/{a}/bids",
+                json={"amount": "100"},
+                headers={**headers, "Idempotency-Key": f"concurrent-http-{i}"},
+            )
+
+        tasks = [asyncio.create_task(attempt(i)) for i in range(20)]
+        gate.set()
+        responses = await asyncio.gather(*tasks)
+        assert sum(r.status_code == 200 for r in responses) == 1
+        assert sum(r.status_code == 409 for r in responses) == 19
+    async with Session() as s:
+        assert await s.scalar(select(func.count()).select_from(Bid).where(Bid.auction_id == a)) == 1
+        assert (await s.get(Auction, a)).highest_bid == Decimal("100")
