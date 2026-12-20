@@ -36,7 +36,7 @@ export function SearchForm() {
 }
 
 export function Home() {
-  const { data, error, isPending } = useQuery({
+  const { data, error, isPending, refetch } = useQuery({
     queryKey: ["featured"],
     queryFn: () => api<SearchResult>("/products?size=8"),
   });
@@ -114,6 +114,11 @@ export function Home() {
           <Link to="/catalogue">View all products</Link>
         </div>
         <ErrorBox error={error} />
+        {error && (
+          <Button variant="outline" onClick={() => void refetch()}>
+            Try again
+          </Button>
+        )}
         {isPending ? (
           <Loading />
         ) : (
@@ -139,7 +144,7 @@ export function Catalogue({ auctions = false }: { auctions?: boolean }) {
     query.set("auction_only", "true");
   }
   if (params.get("smart") === "1") query.set("smart", "true");
-  const { data, error, isPending } = useQuery({
+  const { data, error, isPending, refetch } = useQuery({
     queryKey: ["catalogue", query.toString(), auctions],
     queryFn: () => api<SearchResult>("/products?" + query),
   });
@@ -255,10 +260,15 @@ export function Catalogue({ auctions = false }: { auctions?: boolean }) {
         </p>
       )}
       <ErrorBox error={error} />
-      <p className="muted">{data?.total ?? "…"} finds in the collection</p>
+      {error && (
+        <Button variant="outline" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      )}
+      {data && <p className="muted">{data.total} finds in the collection</p>}
       {isPending ? (
         <Loading />
-      ) : shown?.length ? (
+      ) : error && !data ? null : shown?.length ? (
         <div className="grid">
           {shown.map((p) => (
             <ProductCard p={p} key={p.id} />
@@ -279,37 +289,39 @@ export function Catalogue({ auctions = false }: { auctions?: boolean }) {
           </Button>
         </div>
       )}
-      <div className="pagination">
-        <Button
-          variant="outline"
-          disabled={Number(params.get("page") ?? 1) <= 1}
-          onClick={() =>
-            setParams((old) => {
-              const n = new URLSearchParams(old);
-              n.set("page", String(Number(n.get("page") ?? 1) - 1));
-              return n;
-            })
-          }
-        >
-          Previous
-        </Button>
-        <span>Page {params.get("page") ?? 1}</span>
-        <Button
-          variant="outline"
-          disabled={
-            !data || Number(params.get("page") ?? 1) * data.size >= data.total
-          }
-          onClick={() =>
-            setParams((old) => {
-              const n = new URLSearchParams(old);
-              n.set("page", String(Number(n.get("page") ?? 1) + 1));
-              return n;
-            })
-          }
-        >
-          Next
-        </Button>
-      </div>
+      {data && (
+        <div className="pagination">
+          <Button
+            variant="outline"
+            disabled={Number(params.get("page") ?? 1) <= 1}
+            onClick={() =>
+              setParams((old) => {
+                const n = new URLSearchParams(old);
+                n.set("page", String(Number(n.get("page") ?? 1) - 1));
+                return n;
+              })
+            }
+          >
+            Previous
+          </Button>
+          <span>Page {params.get("page") ?? 1}</span>
+          <Button
+            variant="outline"
+            disabled={
+              !data || Number(params.get("page") ?? 1) * data.size >= data.total
+            }
+            onClick={() =>
+              setParams((old) => {
+                const n = new URLSearchParams(old);
+                n.set("page", String(Number(n.get("page") ?? 1) + 1));
+                return n;
+              })
+            }
+          >
+            Next
+          </Button>
+        </div>
+      )}
     </section>
   );
 }

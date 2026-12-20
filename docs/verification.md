@@ -35,3 +35,16 @@ Final browser suite: 8 passed in 10.2s. TypeScript and ESLint were rerun success
 Compose startup, health, migration 0002 and 36 seeded embeddings were checked again
 after the environment restart. Browser tests create additional demonstration listings
 and consume stock; the seed itself still contains 36 products. No remote was pushed.
+
+## Backend address change regression — 2026-12-20
+
+A recreated backend received a new Docker address while nginx retained the old
+address, causing HTTP 502 catalogue requests. The nginx upstream now uses Docker's
+DNS resolver with a five-second refresh and a shared upstream zone. Verified by
+reserving the old backend IP and recreating the backend at a different IP: catalogue
+requests through the unchanged frontend returned HTTP 200 again.
+
+Frontend 5xx errors now explain temporary service unavailability, expose a retry
+action and omit unfinished counts/false empty results. The expanded browser suite
+passed all 10 desktop/mobile cases, including recovery from an injected HTTP 502.
+TypeScript production build and ESLint passed. No backend business logic changed.

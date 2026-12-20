@@ -39,21 +39,37 @@ test("two independent buyers see committed bids live", async ({ browser }) => {
   const p2 = await login(two, "rohan@bidora.example.com");
   const adminContext = await browser.newContext();
   const adminPage = await login(adminContext, "admin@bidora.example.com");
-  const categories = await (await adminPage.request.get("/api/categories")).json();
-  const csrf = (await adminContext.cookies()).find(c => c.name === "csrf")!.value;
+  const categories = await (
+    await adminPage.request.get("/api/categories")
+  ).json();
+  const csrf = (await adminContext.cookies()).find(
+    (c) => c.name === "csrf",
+  )!.value;
   const created = await adminPage.request.post("/api/admin/products", {
-    headers: { "Origin": new URL(adminPage.url()).origin, "X-CSRF-Token": csrf },
+    headers: { Origin: new URL(adminPage.url()).origin, "X-CSRF-Token": csrf },
     data: {
-      title: "Live browser test " + Date.now(), description: "Isolated live bidding browser fixture",
-      category_id: categories.find((c: {name:string}) => c.name === "Electronics").id,
-      price: "1000", stock: 1, listing_type: "AUCTION", image: "/images/electronics.jpg",
-      start_time: new Date(Date.now()-60000).toISOString(), end_time: new Date(Date.now()+3600000).toISOString(),
-      starting_price: "100", minimum_increment: "10", specifications: {Condition:"New"}, tags:["browser-test"]
-    }
+      title: "Live browser test " + Date.now(),
+      description: "Isolated live bidding browser fixture",
+      category_id: categories.find(
+        (c: { name: string }) => c.name === "Electronics",
+      ).id,
+      price: "1000",
+      stock: 1,
+      listing_type: "AUCTION",
+      image: "/images/electronics.jpg",
+      start_time: new Date(Date.now() - 60000).toISOString(),
+      end_time: new Date(Date.now() + 3600000).toISOString(),
+      starting_price: "100",
+      minimum_increment: "10",
+      specifications: { Condition: "New" },
+      tags: ["browser-test"],
+    },
   });
   expect(created.status()).toBe(201);
   const createdBody = await created.json();
-  const product = await (await p1.request.get("/api/products/"+createdBody.id)).json();
+  const product = await (
+    await p1.request.get("/api/products/" + createdBody.id)
+  ).json();
   await adminContext.close();
   await Promise.all([
     p1.goto("/products/" + product.id),
@@ -119,4 +135,33 @@ test("bundled storefront requires no external asset requests", async ({
   await expect(page.locator(".product")).toHaveCount(8);
   await page.evaluate(() => document.fonts.ready);
   expect(external).toEqual([]);
+});
+
+test("catalogue service failure has a recovery action and no false result count", async ({
+  page,
+}) => {
+  let unavailable = true;
+  await page.route("**/api/products?*", (route) =>
+    unavailable
+      ? route.fulfill({
+          status: 502,
+          contentType: "text/html",
+          body: "Bad gateway",
+        })
+      : route.continue(),
+  );
+  await page.goto("/catalogue");
+  await expect(page.getByRole("alert")).toContainText(
+    "service is temporarily unavailable",
+  );
+  await expect(
+    page.getByText("finds in the collection", { exact: false }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "No finds just yet" }),
+  ).toHaveCount(0);
+  unavailable = false;
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(page.locator(".product").first()).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });

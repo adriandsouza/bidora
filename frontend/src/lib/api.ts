@@ -14,6 +14,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   });
   const body = await response.json().catch(() => null);
+  if (response.status >= 500)
+    throw new Error(
+      "The marketplace service is temporarily unavailable. Please try again.",
+    );
   if (!response.ok)
     throw new Error(
       body?.error?.message ??
