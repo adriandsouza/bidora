@@ -41,6 +41,11 @@ compact translucent navigation and rounded photography. The homepage highlights
 available Buy Now products; the full catalogue and live-auction views retain all
 listing types. Fonts and images remain locally bundled.
 
+Dates use `dd-mm-yyyy, HH:mm IST` with a 24-hour clock, for example
+`21-12-2026, 18:30 IST`. Admin auction times use `dd-mm-yyyy HH:mm` and always
+represent Indian Standard Time, regardless of the device timezone. The API and
+database continue to store timezone-aware UTC timestamps.
+
 ## Local demonstration accounts
 
 | Role | Email | Password |

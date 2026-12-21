@@ -121,7 +121,7 @@ export function Detail() {
                 </div>
                 <Countdown end={a.end_time} server={a.server_time} />
               </div>
-              <p>Ends {date(a.end_time)} IST</p>
+              <p>Ends {date(a.end_time)}</p>
               {user && a.highest_bidder_id === user.id ? (
                 <p className="winning">
                   You’re currently winning this auction.

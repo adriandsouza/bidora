@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "../components/ui/button";
 import { api, money } from "../lib/api";
+import { istInput, istToUtc } from "../lib/datetime";
 import type { Category } from "../types";
 
 import { ErrorBox, Loading } from "../components/marketplace";
@@ -111,7 +112,7 @@ export function Editor() {
                 delete body[f];
             } else {
               for (const f of ["start_time", "end_time"])
-                body[f] = new Date(String(raw[f])).toISOString();
+                body[f] = istToUtc(String(raw[f]));
               if (!body.reserve_price) body.reserve_price = null;
             }
             await api("/admin/products" + (id ? "/" + id : ""), {
@@ -236,22 +237,21 @@ export function Editor() {
         {kind !== "FIXED_PRICE" && (
           <fieldset>
             <legend>Auction rules · locked after the first bid</legend>
+            <p>
+              All times are IST (UTC+05:30). Use dd-mm-yyyy HH:mm, in 24-hour
+              time.
+            </p>
             <div className="form-grid">
               {["start_time", "end_time"].map((f) => (
                 <label key={f}>
-                  {f.replaceAll("_", " ")} (local time)
+                  {f.replaceAll("_", " ")} (IST)
                   <input
                     name={f}
-                    type="datetime-local"
+                    type="text"
+                    placeholder="dd-mm-yyyy HH:mm"
+                    pattern={"[0-9]{2}-[0-9]{2}-[0-9]{4} [0-9]{2}:[0-9]{2}"}
                     defaultValue={
-                      data?.[f]
-                        ? new Date(
-                            new Date(String(data[f])).getTime() -
-                              new Date().getTimezoneOffset() * 60000,
-                          )
-                            .toISOString()
-                            .slice(0, 16)
-                        : undefined
+                      data?.[f] ? istInput(String(data[f])) : undefined
                     }
                     required
                   />

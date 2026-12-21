@@ -33,10 +33,5 @@ export const money = (value: string | number | null | undefined) =>
     currency: "INR",
     maximumFractionDigits: 0,
   }).format(Number(value ?? 0));
-export const date = (value: string) =>
-  new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Asia/Kolkata",
-  }).format(new Date(value));
+export { date } from "./datetime";
 export const key = () => crypto.randomUUID();

@@ -115,3 +115,17 @@ No backend or database business logic was changed, so the backend suite was not 
 The discovery test now selects a category with available stock instead of assuming
 Furniture always has inventory. Browser tests still consume demo inventory and
 create auction fixtures, as documented in the README.
+
+## Indian date formatting and auction scheduling — 2026-12-21
+
+Displayed dates now use dd-mm-yyyy, HH:mm IST. Admin inputs explicitly accept
+Indian wall-clock time and convert with UTC+05:30, independent of the device
+timezone. Invalid calendar dates and times are rejected before submission.
+
+Executed: four focused Playwright cases passed across desktop/mobile (2.0s),
+covering UTC year/day boundaries, leap days, invalid dates/times and the admin
+form submission payload from a browser set to America/New_York. The admin write
+was intercepted to inspect UTC values without creating demo inventory; this is
+not a database persistence test. Strict TypeScript, ESLint, production build and
+Docker frontend build passed; the updated frontend is running locally. Backend
+logic was unchanged, so its suite was not rerun.
