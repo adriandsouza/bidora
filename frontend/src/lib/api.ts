@@ -1,29 +1,42 @@
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+export const csrfToken = () =>
+  document.cookie
+    .split("; ")
+    .find((cookie) => cookie.startsWith("csrf="))
+    ?.split("=")[1] ?? "";
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const csrf =
-    document.cookie
-      .split("; ")
-      .find((x) => x.startsWith("csrf="))
-      ?.split("=")[1] ?? "";
   const response = await fetch("/api" + path, {
     ...init,
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
-      "X-CSRF-Token": csrf,
+      "X-CSRF-Token": csrfToken(),
       ...init.headers,
     },
   });
   const body = await response.json().catch(() => null);
   if (response.status >= 500)
-    throw new Error(
+    throw new ApiError(
       "The marketplace service is temporarily unavailable. Please try again.",
+      response.status,
     );
   if (!response.ok)
-    throw new Error(
+    throw new ApiError(
       body?.error?.message ??
         (typeof body?.detail === "string"
           ? body.detail
           : "Please check your input and try again."),
+      response.status,
     );
   return body as T;
 }
