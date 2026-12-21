@@ -108,6 +108,357 @@ Domain tables and relationships, constraints/index rationale and module boundari
 are documented in [architecture.md](docs/architecture.md). The ER diagram is there.
 Python follows explicit domain services rather than generic repository inheritance.
 
+## Request flows
+
+These sequence diagrams describe the current implementation. Browser API calls go
+through nginx on the same origin; nginx forwards `/api/` to FastAPI. `BEGIN` through
+`COMMIT` marks an explicit database transaction. Dates travel as UTC timestamps;
+the browser displays them in IST.
+
+### Catalogue discovery and category filters
+
+```mermaid
+sequenceDiagram
+    actor Buyer
+    participant UI as React Catalogue
+    participant HTTP as API client and nginx
+    participant API as Catalogue router
+    participant DB as PostgreSQL
+    Buyer->>UI: Open /catalogue?category=Furniture
+    UI->>HTTP: GET /api/products?category=Furniture
+    HTTP->>API: Forward query parameters
+    API->>DB: Join products, categories and optional auctions
+    Note over API,DB: Require stock greater than zero, auctions must be OPEN and unexpired
+    API->>DB: Apply category, price, listing type, sorting and pagination
+    DB-->>API: Matching rows and total count
+    API->>DB: Read images, bid counts and server time
+    API-->>HTTP: 200 with items, total and pagination
+    HTTP-->>UI: JSON response
+    alt Matching products exist
+        UI-->>Buyer: Product grid
+    else No available products match
+        UI-->>Buyer: Empty state with filter controls
+    end
+```
+
+An empty Furniture result can be correct even when Furniture rows exist: sold-out
+fixed-price products and expired or closed auctions are excluded. Category matching
+uses the stored name exactly. This ordinary query does not call an AI provider.
+
+Code: [catalogue UI](frontend/src/pages/Discovery.tsx),
+[HTTP client](frontend/src/lib/api.ts), [nginx](frontend/nginx.conf),
+[catalogue queries](backend/app/catalogue/router.py).
+
+### Session discovery, login and logout
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as React and session query
+    participant API as Auth router and security dependencies
+    participant DB as PostgreSQL
+    alt No companion CSRF cookie
+        UI-->>User: Guest navigation without requesting /auth/me
+    else Companion cookie exists
+        UI->>API: GET /api/auth/me with HttpOnly session cookie
+        API->>API: Validate JWT signature and expiry
+        API->>DB: Check user and token version
+        alt Valid session
+            API-->>UI: Public user profile
+        else Expired, invalid or revoked session
+            API-->>UI: 401
+            UI->>UI: Cache anonymous state as null
+        end
+    end
+    User->>UI: Submit login form
+    UI->>API: POST /api/auth/login with allowed Origin
+    Note over UI,API: Existing sessions also require the CSRF header to match its cookie
+    API->>DB: Find user by normalized email
+    API->>API: Verify Argon2 password hash
+    API-->>UI: Profile and session/CSRF cookies, or 401 on invalid credentials
+    opt Login succeeded
+        UI->>UI: Invalidate session query and navigate home
+        UI->>API: GET /api/auth/me to confirm session
+    end
+    opt User logs out
+        UI->>API: POST /api/auth/logout with cookies and CSRF header
+        API->>DB: Lock user, increment token version and commit
+        API-->>UI: 204 and delete cookies
+        UI->>UI: Set cached user to null
+    end
+```
+
+The readable CSRF cookie is a frontend hint, never proof of authentication. Protected
+endpoints validate the HttpOnly JWT and database token version independently. The
+session query caches successful user/anonymous results for one minute; it does not
+retry failures. Registration hashes the password, creates only a BUYER and issues
+session cookies. Logout revokes existing tokens for that user across sessions.
+
+Code: [session query](frontend/src/lib/session.ts), [auth UI](frontend/src/pages/Authentication.tsx),
+[auth endpoints](backend/app/auth/router.py), [security](backend/app/core/security.py),
+[CSRF middleware](backend/app/main.py).
+
+### Manual bidding and competing requests
+
+```mermaid
+sequenceDiagram
+    participant A as Buyer A
+    participant B as Buyer B
+    participant API as Auction router and service
+    participant DB as PostgreSQL
+    A->>API: POST bid with amount and Idempotency-Key
+    API->>DB: BEGIN, SELECT auction FOR UPDATE
+    DB-->>API: Auction lock acquired
+    B->>DB: Competing request attempts the same auction lock
+    Note over B,DB: Wait until A commits or rolls back
+    API->>DB: Read clock_timestamp and existing request key
+    alt Previously accepted key with same amount
+        API->>DB: Finish transaction without another bid
+        API-->>A: Original bid ID and latest snapshot
+    else New request
+        API->>API: Validate buyer, OPEN state, time window and minimum amount
+        alt Invalid bid
+            API->>DB: ROLLBACK
+            API-->>A: 409 conflict, minimum/highest included for a low bid
+        else Valid bid
+            API->>DB: Insert bid, update highest bidder, amount and revision
+            opt Valid bid in the final 120 seconds, including boundary
+                API->>DB: Extend existing end_time by exactly 120 seconds
+            end
+            API->>DB: COMMIT
+            API-->>A: Accepted bid ID and committed snapshot
+        end
+    end
+    DB-->>B: Acquire lock and read latest auction state
+    Note over B,DB: Revalidate against the new price and actual database time
+```
+
+Buyer B represents a second request using its own API/database session. Every bidder,
+Buy Now checkout and closure worker uses the same auction row lock. Accepted amounts
+also have a database uniqueness constraint. Idempotent retries are checked before
+new-bid validation, so an accepted request can be retried after the deadline.
+
+Code: [auction endpoints](backend/app/auctions/router.py),
+[bid service](backend/app/auctions/service.py), [rules](backend/app/auctions/rules.py).
+
+### Live auction updates and reconnects
+
+```mermaid
+sequenceDiagram
+    participant UI as Product detail in each browser
+    participant SSE as Auction SSE endpoint
+    participant DB as PostgreSQL
+    UI->>SSE: EventSource GET /api/auctions/{id}/events
+    SSE->>DB: Read initial auction snapshot and masked history
+    DB-->>SSE: Committed state and server timestamp
+    SSE-->>UI: Full state event with revision
+    loop Approximately every second while connected
+        SSE->>DB: Read snapshot using a short-lived session
+        DB-->>SSE: Current state, release connection
+        alt Revision changed
+            SSE-->>UI: Full state event
+            UI->>UI: Update bid, history, deadline and winning status
+        else No change
+            SSE-->>UI: Heartbeat comment
+        end
+    end
+    opt Connection interrupted
+        UI->>SSE: EventSource automatically reconnects
+        SSE-->>UI: Full current state, independent of missed events
+    end
+    Note over UI,DB: A separate GET query polls every 3 seconds as a fallback
+```
+
+This implementation polls PostgreSQL for snapshots; it does not use LISTEN/NOTIFY.
+No pooled database connection is held for a browser's entire stream. The countdown
+uses the server timestamp to account for client clock differences. Disconnect checks
+stop the server loop; React closes EventSource on cleanup.
+
+Code: [SSE and snapshot](backend/app/auctions/router.py),
+[product detail and reconciliation](frontend/src/pages/ProductDetail.tsx),
+[countdown](frontend/src/components/marketplace.tsx).
+
+### Expiry, winner allocation and payment
+
+```mermaid
+sequenceDiagram
+    participant W as Closure worker
+    participant DB as PostgreSQL
+    participant UI as Winner browser
+    participant API as Orders API
+    loop Approximately every second
+        W->>DB: BEGIN, lock expired OPEN auctions FOR UPDATE SKIP LOCKED
+        DB-->>W: Up to 50 available rows
+        W->>DB: Recheck clock_timestamp after acquiring each lock
+        alt Still expired with a highest bid meeting reserve
+            W->>DB: Set SOLD, increment revision, lock product and set stock to zero
+            W->>DB: Create unique PENDING_PAYMENT winner order and item
+        else Still expired with no bids or reserve not met
+            W->>DB: Set NO_SALE, increment revision
+        else No longer expired
+            W->>W: Skip auction
+        end
+        W->>DB: COMMIT
+    end
+    UI->>API: GET /api/orders for My Wins
+    API->>DB: Read only this user's orders
+    API-->>UI: Winner's pending order
+    UI->>API: POST /api/orders/{id}/pay
+    API->>DB: BEGIN, lock order belonging to current user
+    alt Already paid
+        API->>DB: Finish without changes
+    else Mock payment declined
+        API->>DB: ROLLBACK, keep pending order
+    else Mock payment succeeds
+        API->>DB: Set PAID, COMMIT
+    end
+    API-->>UI: Success or conflict response
+```
+
+Multiple workers skip rows already locked by another transaction. Terminal auction
+states and unique winner-order constraints prevent repeated allocation. Restarting
+the worker processes auctions that expired while it was offline. Winning stock is
+allocated at closure; payment does not decrement it again.
+
+Code: [closure worker](backend/app/workers/auctions.py),
+[closure service](backend/app/auctions/service.py), [payment service](backend/app/orders/service.py),
+[orders and wins UI](frontend/src/pages/Purchases.tsx).
+
+### Cart checkout, stock and Buy Now
+
+```mermaid
+sequenceDiagram
+    actor Buyer
+    participant UI as Cart and checkout
+    participant API as Cart and order services
+    participant DB as PostgreSQL
+    Buyer->>UI: Add product or change quantity
+    UI->>API: PUT /api/cart/{product_id}
+    API->>DB: Lock buyer, validate quantity and persist cart item
+    API-->>UI: Saved without reserving stock or closing auction
+    Buyer->>UI: Confirm mock payment
+    UI->>API: POST /api/orders/checkout with Idempotency-Key
+    API->>DB: BEGIN, lock buyer and check previous checkout key
+    alt Key already completed
+        API-->>UI: Existing order ID without purchasing again
+    else New checkout
+        API->>DB: Read cart, lock auction IDs ascending, then product IDs ascending
+        API->>DB: Read database time after locks
+        API->>API: Recheck stock, authoritative prices and Buy Now eligibility
+        alt Unavailable listing or declined mock payment
+            API->>DB: ROLLBACK
+            API-->>UI: 409, cart, stock and orders remain unchanged
+        else Valid purchase
+            API->>DB: Create PAID order and item snapshots, decrement stock
+            opt Includes auction with Buy Now
+                API->>DB: Set auction SOLD and increment revision
+            end
+            API->>DB: Clear cart, COMMIT all changes together
+            API-->>UI: Order ID
+            UI-->>Buyer: Order confirmation
+        end
+    end
+```
+
+Consistent lock ordering reduces deadlock risk. A bid racing Buy Now must wait on
+the same auction row and then revalidate; a completed sale prevents later bids.
+Normal auction listings cannot be purchased through the cart. The payment operation
+is a local simulation inside the transaction, with no external payment gateway.
+
+Code: [cart endpoints](backend/app/cart/router.py), [checkout and payment service](backend/app/orders/service.py),
+[order endpoints](backend/app/orders/router.py), [shopping UI](frontend/src/pages/Shopping.tsx).
+
+### AI-assisted search and degradation
+
+```mermaid
+sequenceDiagram
+    participant UI as Catalogue search
+    participant API as Catalogue router
+    participant LLM as Generation provider
+    participant E as Embedding provider
+    participant DB as PostgreSQL with pgvector
+    UI->>API: GET /api/products?q=red leather sofa under 50k&smart=true
+    API->>DB: Read allowed category names
+    API->>LLM: Request structured SearchIntent JSON with schema
+    LLM-->>API: Generated JSON or inference error
+    API->>API: Validate with Pydantic, discard unknown category
+    API->>E: Embed interpreted semantic query
+    E-->>API: Vector or inference error
+    alt Valid intent and compatible vector within timeout
+        API->>DB: Apply deterministic filters and join matching model embeddings
+        API->>DB: Order by cosine distance for default sort, paginate
+        opt No matching embedded rows yet
+            API->>DB: Retry keyword query with the same deterministic filters
+            API->>API: Mark fallback
+        end
+    else Timeout, unavailable provider, invalid JSON or invalid vector
+        API->>API: Restore original keyword query, mark fallback
+        API->>DB: Keyword search with explicit URL filters
+    end
+    DB-->>API: Actual catalogue products only
+    API-->>UI: Products, interpreted filters and ai_fallback flag
+    UI->>UI: Show editable filter chips and fallback indicator when applicable
+```
+
+The LLM never generates SQL. Explicit URL filters take precedence over extracted
+filters; explicit non-default sorting is preserved. Generation and embedding providers can
+be configured independently. Ordinary keyword search remains available without AI.
+
+Code: [search orchestration](backend/app/catalogue/router.py),
+[validated intent](backend/app/ai/search/schemas.py), [provider implementations](backend/app/ai/providers/clients.py),
+[search controls](frontend/src/pages/Discovery.tsx).
+
+### Admin edits, embedding refresh and similar products
+
+```mermaid
+sequenceDiagram
+    participant Admin as Admin browser
+    participant API as Admin and catalogue routers
+    participant DB as PostgreSQL with pgvector
+    participant W as Embedding worker
+    participant E as Embedding provider
+    participant Buyer as Product detail browser
+    Admin->>API: POST or PUT /api/admin/products with UTC auction times
+    API->>API: Validate session, ADMIN role and product input
+    API->>DB: BEGIN, lock existing auction, then product if editing
+    API->>API: Reject edits after auction bidding or closure
+    API->>DB: Save product, image and auction rules, invalidate old embedding
+    API->>DB: COMMIT
+    API-->>Admin: Saved product ID
+    loop Backfill pass followed by a 30-second wait
+        W->>DB: Read product content, category and previous fingerprint/model
+        opt Embedding missing, stale or from another model
+            W->>E: Embed title, description, category, specifications and tags
+            E-->>W: Vector
+            W->>DB: BEGIN, lock product and recheck source
+            alt Source is unchanged
+                W->>DB: Upsert vector, model identity and fingerprint, COMMIT
+            else Product was edited during inference
+                W->>DB: Finish without publishing stale vector
+            end
+        end
+    end
+    Buyer->>API: GET /api/products/{id}/similar
+    API->>DB: Read source product and embedding
+    alt Compatible source embedding exists
+        API->>DB: Rank other available products with same-model vectors by cosine distance
+    else No compatible source embedding
+        API->>DB: Find other available products in the same category
+    end
+    DB-->>API: Up to four products, excluding the source product
+    API-->>Buyer: Similar products
+```
+
+Embedding inference runs outside the write transaction. A failed backfill pass logs
+the failure and retries after its wait; it does not block product saves or browsing.
+If a compatible source embedding exists but no other embedded products qualify,
+the current similarity endpoint returns an empty list. Admin wall-clock inputs use
+IST and are converted to UTC before submission.
+
+Code: [admin UI](frontend/src/pages/Administration.tsx), [admin persistence](backend/app/catalogue/admin.py),
+[embedding worker](backend/app/workers/embeddings.py), [embedding refresh](backend/app/ai/embeddings/service.py),
+[similar products](backend/app/catalogue/router.py).
+
 ## Auction correctness
 
 An auction starts in OPEN, with start_time determining when bids may begin. Its
@@ -248,7 +599,7 @@ fully tested deterministic resolution design.
 | Structured search and recommendations | Real local inference and pgvector retrieval verified |
 | Hosted AI adapter | Implemented; unverified without credentials |
 | Compose, seed, models and persistence | Built and started; migrations, seed and 36 embeddings verified |
-| Frontend quality | Strict TS, ESLint, build and 8 desktop/mobile browser cases pass |
+| Frontend quality | Strict TS, ESLint, build and 24 desktop/mobile browser cases pass |
 | CI | Configured; remote execution unverified |
 | Offline operation | Local assets verified with external requests blocked; full disconnected restart unverified |
 | Documentation and benchmark | Included; measured local results committed |

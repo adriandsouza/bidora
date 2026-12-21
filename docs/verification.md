@@ -129,3 +129,28 @@ was intercepted to inspect UTC values without creating demo inventory; this is
 not a database persistence test. Strict TypeScript, ESLint, production build and
 Docker frontend build passed; the updated frontend is running locally. Backend
 logic was unchanged, so its suite was not rerun.
+
+
+## Guest session checks and README sequence diagrams — 2026-12-21
+
+The session query skips /auth/me when the readable companion CSRF cookie is absent.
+That cookie is only a frontend hint; backend authorization remains authoritative.
+An HTTP 401 from a session check becomes cached anonymous state rather than a failed
+query that refetches on focus or mount. User and anonymous results stay fresh for
+one minute. API errors now retain their HTTP status so only 401 is handled this way;
+service and network failures remain errors.
+
+Executed: all 24 Playwright desktop/mobile cases passed (18.8s), including six new
+session cases covering zero guest identity requests, cached expired-session handling,
+login refresh and logout/reload. Existing live bidding, checkout, dates, theme and
+responsive cases also passed. Strict TypeScript, ESLint, production build and Docker
+frontend build passed. The rebuilt frontend is running locally. Backend behavior
+was unchanged, so its suite was not rerun. Incidental screenshot changes from demo
+inventory were discarded.
+
+Added eight implementation-based Mermaid sequence diagrams to README, covering
+catalogue filtering, authentication, bidding, SSE, closure/payment, checkout, AI
+search and admin/embedding/recommendation flows. All nine README Mermaid blocks
+(including the existing architecture diagram) parsed successfully with Mermaid 11.
+Validated README relative file links and balanced code fences. Parser dependencies
+were installed only in a temporary container directory, not added to the project.
