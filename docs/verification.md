@@ -66,3 +66,14 @@ Executed: 35 backend tests passed (4.36s); 10 desktop/mobile Playwright cases pa
 (15.5s); Ruff lint/format, strict TypeScript production build, ESLint and Docker builds
 passed. CI actions now declare native Node 24 runtimes; remote workflow execution
 remains to be checked on GitHub after these commits are pushed.
+
+## Node.js 24 upgrade — 2026-12-21
+
+Frontend Docker builds now use node:24-bookworm-slim. `.nvmrc` selects Node 24,
+CI reads that file, package engines require 24.x, and Node 24 type definitions are
+pinned in the lockfile. Playwright was upgraded to 1.66.1 after the previous version
+hung during test discovery on Node 24; matching Chromium binaries were installed.
+
+Verified on Node 24.24.0: strict TypeScript checking, ESLint, production build,
+frozen-lockfile Docker image build and all 10 desktop/mobile browser tests passed
+(12.2s). The Python backend was unchanged. Remote CI requires a new GitHub run.

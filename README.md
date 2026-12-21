@@ -162,6 +162,9 @@ docker compose -f docker-compose.test.yml up --build --abort-on-container-exit -
 docker compose -f docker-compose.test.yml down -v
 ```
 
+For local frontend development, use **Node.js 24** (`nvm use` from the repository
+root) and pnpm 10.28.2. Docker and CI use the same Node major version.
+
 From `frontend`:
 
 ```sh
