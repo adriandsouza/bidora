@@ -1,50 +1,72 @@
 # Seven-minute demonstration
 
-Preparation: start Compose, wait for `/api/ai/status` to show 36 embedded products,
-then run `docker compose exec backend uv run python -m app.seed --reset-demo`.
-This only resets tagged unbid demo auctions and preserves unrelated data and sales.
-Use an unbid 3-minute auction for the anti-sniping demonstration. If previously bid,
-use a newly created admin listing with a short deadline instead. Open separate
-browser profiles for Aanya and Rohan, plus one admin profile.
+Prepare before recording:
 
-0:00–0:45 — Show the homepage and responsive mobile layout. Browse six categories,
-price filters and sorting. Explain local photos/fonts and the three listing types.
+- Start normal Compose; sign in using separate browser profiles for Aanya and Rohan,
+  plus an admin profile. Arrange the buyer windows side by side.
+- Wait for models and at least 36 embeddings. Run a real AI search and open similar
+  products once to warm inference; model readiness alone does not guarantee latency.
+- Ensure fixed-price stock is available and choose a separate long-running hybrid
+  listing for the Buy Now purchase.
+- Confirm **Alder red leather sofa** and **Ergo mesh office chair** have no bids and
+  are unsold. Immediately before pressing Record, run:
 
-0:45–1:30 — Search “red leather sofa under 50k” with AI enabled. Show interpreted
-category and price chips, editable controls and actual catalogue results. Open a
-product and explain similar products from pgvector. Show AI readiness.
+  ```sh
+  docker compose exec backend uv run python -m app.seed --reset-demo
+  ```
 
-1:30–2:45 — Sign in as the two buyers in independent browser profiles. Open the same
-auction. Submit its minimum first bid; show the other browser update without reload.
-Bid as the second buyer and show the first buyer’s outbid state and masked history.
-Attempt an insufficient bid using Swagger or developer tools and show HTTP 409.
+  This development-only command preserves bids/sales and unrelated data. It gives
+  eligible seeded sofa/chair auctions approximately 3/6 minutes respectively. If
+  either has already been bid on or sold, create equivalent demo auctions in admin
+  and adjust the schedule; the reset deliberately will not erase that history.
 
-2:45–3:30 — Return to the short demo auction as it enters the final two minutes.
-Accept a valid bid and show the deadline increase by exactly two minutes. Explain
-that it extends the existing deadline, not the arrival time, and rejected bids do
-not extend. Mention database time is read after the row lock.
+0:00–0:45 — Browse the homepage, categories, keyword search, price filters and sorting.
+Briefly show mobile layout, local images and the three listing types.
 
-3:30–4:15 — Show a preconfigured expired auction close. Explain reserve met, reserve
-not met and no-bid outcomes. Open My Wins for the winner and use Pay Now to complete
-the mock payment. Order detail snapshots the winning price.
+0:45–1:25 — Run “red leather sofa under 50k” with AI enabled. Show the interpreted
+Furniture/price chips and actual catalogue matches. Open a product and explain the
+similar-products panel uses stored embeddings and real product IDs.
 
-4:15–5:00 — Add a fixed-price item to the bag, change quantity and proceed to checkout.
-Simulate decline, verify inventory and bag are preserved, then retry successfully.
-Explain that cart contents never reserve auction stock. Show Buy Now on a hybrid
-listing, then demonstrate that bidding is rejected after purchase.
+1:25–2:10 — Both buyers open **Ergo mesh office chair**, the six-minute auction with
+no reserve. Aanya bids, then Rohan counters. Show the other window updating without
+refresh, masked history and winning/outbid state. Attempt a low bid and show 409.
+Do not bid on this auction again: bids in its final two minutes would postpone closure.
 
-5:00–5:40 — Admin dashboard: create a product, edit a fixed-price product and show
-that editing an auction with bids is rejected. Buyer registration cannot grant an
-admin role and admin endpoints enforce authorization on the server.
+2:10–2:45 — Open **Alder red leather sofa**, the three-minute auction. Accept its
+first minimum bid inside the final two minutes and show exactly two minutes added
+to the existing deadline. Its seeded reserve exceeds the starting bid, so keeping
+that bid below reserve also demonstrates NO_SALE when it closes around minute five.
+Explain that rejected bids never extend the deadline.
 
-5:40–6:20 — Run or show the captured real PostgreSQL test output. Highlight the
-20-session identical-bid test and bid/closure, bid/Buy Now, worker and stock races.
-Explain unique constraints as a second safeguard after locking.
+2:45–3:45 — Add a fixed-price item to the bag, adjust quantity, simulate declined
+payment and show the bag is preserved. Retry successfully and open the order.
+Purchase the separate long-running hybrid via Buy Now and explain subsequent bids
+are rejected. Avoid purchasing the six-minute auction reserved for winner allocation.
 
-6:20–7:00 — Stop Ollama, run a natural-language query and show normal search fallback.
-Explain that deterministic shopping remains usable. Restart Ollama. Close with the
-architecture diagram, exact-scan pgvector choice and LISTEN/NOTIFY as a measured
-future optimization. Do not imply the optional proxy feature exists.
+3:45–4:30 — Admin: create/edit a product and show auction configuration. Explain
+server-side buyer/admin authorization and why auction edits are blocked after bids.
+
+4:30–5:15 — Show actual PostgreSQL test output. Highlight the 20-session and 20-HTTP
+identical-bid tests, persisted-state assertions, stock races and shared auction locks
+across bidding, Buy Now and closure.
+
+5:15–5:55 — Stop Ollama and search “wireless headphones” with AI enabled. Show the
+fallback indicator and normal catalogue results. Restart Ollama. The database and
+auction worker keep running throughout:
+
+```sh
+docker compose stop ollama
+docker compose start ollama
+```
+
+5:55–6:45 — Watch the office-chair auction close at approximately minute six. Rohan
+sees its title in My Wins, opens Pay Now and completes mock payment. Show the paid
+order and explain reserve-met versus no-sale closure. The sofa should already have
+closed with NO_SALE if its accepted bid remained below reserve.
+
+6:45–7:15 — Show the architecture diagram. Explain SSE snapshots, PostgreSQL row
+locking, the local model/provider interface, and documented trade-offs. Proxy bidding,
+a hosted demo and hosted benchmark results are optional and are not claimed.
 
 Demo accounts: admin@bidora.example.com, aanya@bidora.example.com and
 rohan@bidora.example.com. Local-only password: `BidoraDemo!2026`.

@@ -15,25 +15,32 @@ export function Orders({ wins = false }: { wins?: boolean }) {
     queryFn: () => api<Order[]>("/orders"),
     refetchInterval: wins ? 3000 : false,
   });
+  const visibleOrders = query.data?.filter(
+    (order) => !wins || order.auction_id,
+  );
   return (
     <section className="section narrow">
       <h1>{wins ? "Your winning finds" : "Your orders"}</h1>
       <ErrorBox error={query.error} />
-      {query.data
-        ?.filter((o) => !wins || o.auction_id)
-        .map((o) => (
-          <Link className="order-row" key={o.id} to={"/orders/" + o.id}>
-            <div>
-              <h3>Order #{o.id}</h3>
-              <p>{date(o.created_at)}</p>
-            </div>
-            <strong>{money(o.total)}</strong>
-            <span className="badge">
-              {o.status === "PENDING_PAYMENT" ? "Pay Now" : o.status}
-            </span>
-          </Link>
-        ))}
-      {query.data?.length === 0 && (
+      {visibleOrders?.map((o) => (
+        <div className="order-row" key={o.id}>
+          <div>
+            <Link to={"/orders/" + o.id}>
+              <h3>{wins && o.title ? o.title : `Order #${o.id}`}</h3>
+            </Link>
+            <p>{date(o.created_at)}</p>
+          </div>
+          <strong>{money(o.total)}</strong>
+          {o.status === "PENDING_PAYMENT" ? (
+            <Button asChild>
+              <Link to={"/orders/" + o.id}>Pay Now</Link>
+            </Button>
+          ) : (
+            <span className="badge">{o.status}</span>
+          )}
+        </div>
+      ))}
+      {visibleOrders?.length === 0 && (
         <div className="empty">
           Your next favourite is still out there.{" "}
           <Link to="/catalogue">Discover products</Link>
@@ -71,7 +78,7 @@ export function OrderDetail({
               <Link to={"/products/" + i.product_id}>
                 {i.title} × {i.quantity}
               </Link>
-              <strong>{money(Number(i.unit_price) * i.quantity)}</strong>
+              <strong>{money(i.line_total)}</strong>
             </div>
           ))}
           <h2>Total {money(query.data.total)}</h2>

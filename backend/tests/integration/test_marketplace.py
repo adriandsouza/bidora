@@ -277,6 +277,10 @@ async def test_authorization_and_isolation(fixture):
         assert (await client.get(f"/api/orders/{order}")).status_code == 404
         assert (await client.get("/api/cart")).json()["items"] == []
         assert (await client.put(f"/api/cart/{p}", json={"quantity": 1})).status_code == 403
+        client.cookies.delete("csrf")
+        assert (
+            await client.put(f"/api/cart/{p}", json={"quantity": 1}, headers={"X-CSRF-Token": ""})
+        ).status_code == 403
 
 
 async def test_ai_invalid_response_fallback(monkeypatch):
@@ -353,3 +357,191 @@ async def test_twenty_http_requests_one_accepted(fixture):
     async with Session() as s:
         assert await s.scalar(select(func.count()).select_from(Bid).where(Bid.auction_id == a)) == 1
         assert (await s.get(Auction, a)).highest_bid == Decimal("100")
+
+
+async def test_search_without_embeddings_preserves_interpreted_filters(fixture, monkeypatch):
+    from app.ai.providers.clients import OllamaProvider
+    from app.ai.search.schemas import SearchIntent
+    from app.core.config import settings
+
+    _, product_id, _ = fixture
+    async with Session() as session:
+        product = await session.get(Product, product_id)
+        category = await session.get(Category, product.category_id)
+    intent = SearchIntent(
+        semantic_query="Test product", category=category.name, max_price=Decimal("200")
+    )
+
+    async def generate(*args, **kwargs):
+        return intent.model_dump_json()
+
+    async def embed(*args, **kwargs):
+        return [1.0] + [0.0] * (settings.embedding_dimensions - 1)
+
+    monkeypatch.setattr(OllamaProvider, "generate", generate)
+    monkeypatch.setattr(OllamaProvider, "embed", embed)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/api/products", params={"q": "test", "smart": "true", "auction_only": "true"}
+        )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["ai_fallback"] is True
+    assert result["filters"] == intent.model_dump(mode="json")
+    assert [item["id"] for item in result["items"]] == [product_id]
+
+
+async def test_admin_roundtrip_preserves_product_and_auction_fields(fixture):
+    _, product_id, users = fixture
+    async with Session.begin() as session:
+        user = await session.get(User, users[0])
+        user.role = "ADMIN"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Origin": "http://localhost:8080"},
+    ) as client:
+        response = await client.post(
+            "/api/auth/login", json={"email": user.email, "password": "TestingPassword!123"}
+        )
+        assert response.status_code == 200
+        # Add an image through the same admin update path used by the form.
+        product = await client.get(f"/api/admin/products/{product_id}")
+        body = product.json()
+        body.update(
+            title="Edited auction title",
+            specifications={"Condition": "New"},
+            tags=["edited"],
+            reserve_price="150.00",
+        )
+        response = await client.put(
+            f"/api/admin/products/{product_id}",
+            json=body,
+            headers={"X-CSRF-Token": client.cookies["csrf"]},
+        )
+        assert response.status_code == 200
+        updated = (await client.get(f"/api/admin/products/{product_id}")).json()
+        assert updated == body
+        public = (await client.get(f"/api/products/{product_id}")).json()
+        assert public["title"] == body["title"]
+        assert "reserve_price" not in public["auction"]
+
+
+async def test_registration_role_validation_and_logout_revocation():
+    email = f"registration-{uuid4().hex}@example.com"
+    body = {"email": email, "password": "TestingPassword!123", "name": "New Buyer"}
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://test",
+        headers={"Origin": "http://localhost:8080"},
+    ) as client:
+        promoted = await client.post("/api/auth/register", json={**body, "role": "ADMIN"})
+        assert promoted.status_code == 422
+        registered = await client.post("/api/auth/register", json=body)
+        assert registered.status_code == 201
+        assert registered.json()["role"] == "BUYER"
+        assert "password_hash" not in registered.json()
+        assert any(
+            cookie.startswith("session=") and "httponly" in cookie.lower()
+            for cookie in registered.headers.get_list("set-cookie")
+        )
+        client.headers["X-CSRF-Token"] = client.cookies["csrf"]
+        assert (await client.post("/api/auth/register", json=body)).status_code == 409
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test", cookies=dict(client.cookies)
+        ) as other:
+            assert (await other.get("/api/auth/me")).status_code == 200
+            assert (await client.post("/api/auth/logout")).status_code == 204
+            assert (await client.get("/api/auth/me")).status_code == 401
+            assert (await other.get("/api/auth/me")).status_code == 401
+
+
+async def test_checkout_preserves_paise_in_order_details(fixture):
+    _, source_id, users = fixture
+    async with Session.begin() as session:
+        source = await session.get(Product, source_id)
+        product = Product(
+            category_id=source.category_id,
+            title="Decimal price product",
+            description="A fixed-price item with paise for exact checkout verification.",
+            price=Decimal("0.10"),
+            stock=3,
+            listing_type="FIXED_PRICE",
+        )
+        session.add(product)
+        await session.flush()
+        product_id = product.id
+        cart = Cart(user_id=users[0])
+        session.add(cart)
+        await session.flush()
+        session.add(CartItem(cart_id=cart.id, product_id=product_id, quantity=3))
+        user = await session.get(User, users[0])
+        email = user.email
+    order_id = await buy(users[0])
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Origin": "http://localhost:8080"},
+    ) as client:
+        response = await client.post(
+            "/api/auth/login", json={"email": email, "password": "TestingPassword!123"}
+        )
+        assert response.status_code == 200
+        response = await client.get(f"/api/orders/{order_id}")
+        assert response.status_code == 200
+        order = response.json()
+        assert order["total"] == "0.30"
+        assert order["items"][0]["unit_price"] == "0.10"
+        assert order["items"][0]["line_total"] == "0.30"
+    async with Session() as session:
+        assert (await session.get(Product, product_id)).stock == 0
+
+
+async def test_api_docs_serve_local_assets():
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/docs")
+        assert response.status_code == 200
+        assert "cdn.jsdelivr.net" not in response.text
+        for name in ("swagger-ui-bundle.js", "swagger-ui.css"):
+            path = "/api/docs-assets/" + name
+            assert path in response.text
+            assert (await client.get(path)).status_code == 200
+
+
+async def test_winner_orders_show_item_title_and_remain_private(fixture):
+    auction_id, product_id, users = fixture
+    await bid(auction_id, users[0])
+    async with Session() as session:
+        now = await session.scalar(select(func.clock_timestamp()))
+        product = await session.get(Product, product_id)
+        title = product.title
+        buyers = [await session.get(User, user_id) for user_id in users]
+        emails = [buyer.email for buyer in buyers]
+    await modify(auction_id, end_time=now - timedelta(seconds=1))
+    async with Session() as session:
+        await close_expired(session)
+    for index, email in enumerate(emails):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+            headers={"Origin": "http://localhost:8080"},
+        ) as client:
+            login = await client.post(
+                "/api/auth/login", json={"email": email, "password": "TestingPassword!123"}
+            )
+            assert login.status_code == 200
+            response = await client.get("/api/orders")
+            assert response.status_code == 200
+            orders = response.json()
+            if index == 0:
+                assert len(orders) == 1
+                assert orders[0]["auction_id"] == auction_id
+                assert orders[0]["title"] == title
+                assert orders[0]["status"] == "PENDING_PAYMENT"
+            else:
+                assert orders == []

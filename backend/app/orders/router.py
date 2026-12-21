@@ -31,8 +31,14 @@ async def purchase(
 async def orders(user: User = Depends(current_user)):
     async with Session() as session:
         rows = (
-            await session.scalars(
-                select(Order).where(Order.user_id == user.id).order_by(Order.id.desc())
+            await session.execute(
+                select(Order, OrderItem.title)
+                .outerjoin(
+                    OrderItem,
+                    (OrderItem.order_id == Order.id) & (OrderItem.auction_id == Order.auction_id),
+                )
+                .where(Order.user_id == user.id)
+                .order_by(Order.id.desc())
             )
         ).all()
         return [
@@ -42,8 +48,9 @@ async def orders(user: User = Depends(current_user)):
                 "status": o.status,
                 "auction_id": o.auction_id,
                 "created_at": o.created_at,
+                "title": title,
             }
-            for o in rows
+            for o, title in rows
         ]
 
 
@@ -66,6 +73,7 @@ async def detail(order_id: int, user: User = Depends(current_user)):
                     "title": i.title,
                     "quantity": i.quantity,
                     "unit_price": str(i.unit_price),
+                    "line_total": str(i.unit_price * i.quantity),
                     "product_id": i.product_id,
                 }
                 for i in items

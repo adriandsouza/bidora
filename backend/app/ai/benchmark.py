@@ -1,4 +1,4 @@
-"""Run inside backend: uv run python ../scripts/benchmark.py --runs 3.
+"""Run inside backend: uv run python -m app.ai.benchmark --runs 3.
 Outputs measured JSON, never sample performance claims. Hosted is tested only with a key.
 """
 

@@ -21,16 +21,19 @@ export function Loading() {
   );
 }
 export function Countdown({ end, server }: { end: string; server?: string }) {
-  const [offset, setOffset] = useState(0);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() =>
+    server ? Date.parse(server) : Date.now(),
+  );
   useEffect(() => {
-    if (server) setOffset(Date.parse(server) - Date.now());
-  }, [server]);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const started = Date.now();
+    const serverStarted = server ? Date.parse(server) : started;
+    const timer = setInterval(
+      () => setNow(serverStarted + Date.now() - started),
+      1000,
+    );
     return () => clearInterval(timer);
-  }, []);
-  const s = Math.max(0, Math.floor((Date.parse(end) - now - offset) / 1000));
+  }, [server]);
+  const s = Math.max(0, Math.floor((Date.parse(end) - now) / 1000));
   return (
     <span className={s < 120 ? "urgent" : ""}>
       <Clock size={13} />

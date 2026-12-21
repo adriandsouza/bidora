@@ -11,7 +11,7 @@ jobs:
           POSTGRES_PASSWORD: ci-only-password
           POSTGRES_DB: bidora_test
         ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -U bidora -d bidora_test" --health-interval 2s --health-retries 30
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U bidora -d bidora_test" --health-interval 2s --health-retries 30
     env:
       DATABASE_URL: postgresql+psycopg://bidora:ci-only-password@localhost:5432/bidora_test
       JWT_SECRET: ci-only-secret-not-used-for-any-deployment
@@ -19,8 +19,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           version: 0.9.26
           python-version: '3.12'
@@ -32,13 +32,13 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
         with:
           version: 10.28.2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm --dir frontend install --frozen-lockfile

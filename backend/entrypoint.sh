@@ -9,4 +9,5 @@ if [ -z "${JWT_SECRET:-}" ]; then
 fi
 uv run alembic upgrade head
 if [ "${SEED_DEMO:-true}" = true ]; then uv run python -m app.seed; fi
+if [ "$#" -gt 0 ]; then exec "$@"; fi
 exec uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
