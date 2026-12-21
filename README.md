@@ -238,3 +238,32 @@ Before submission: review the documented UI/data trade-offs, record the demo wit
 fresh unbid timers, and optionally configure hosted credentials to run its adapter
 and comparative benchmark. Confirm whether the evaluator requires a disconnected
 restart beyond the local-asset/offline-provider checks already performed.
+
+## Support policy
+
+Use long-supported runtime/database releases and maintained stable libraries. These
+are different policies: React, FastAPI and most tooling do not provide an LTS label.
+A pinned version or passing tests does not create an LTS/security guarantee.
+
+Reviewed on 21 December 2026:
+
+| Component | Selected series | Upstream policy |
+|---|---|---|
+| Node.js | 24 | Maintenance LTS through April 2028 |
+| Python | 3.12 | Security support through October 2028; assignment requires 3.12 |
+| PostgreSQL | 17 | Supported through November 2029 |
+| SQLAlchemy | 2.0.59 | Maintenance branch; assignment requires 2.0 |
+| Vite | 6.4.6 | Supported security-maintenance branch |
+| ESLint | 10 | Current supported stable major |
+| nginx | 1.30.9 | Current stable release series |
+
+Sources: [Node](https://github.com/nodejs/Release),
+[Python](https://devguide.python.org/versions/),
+[PostgreSQL](https://www.postgresql.org/support/versioning/),
+[SQLAlchemy](https://www.sqlalchemy.org/download.html),
+[Vite](https://vite.dev/releases), [ESLint](https://eslint.org/version-support/),
+[nginx](https://nginx.org/en/download.html).
+
+Other libraries retain tested, pinned stable versions; this review does not certify
+that every dependency has a formal support commitment or is free of advisories.
+Recheck these windows before deployment and update lockfiles with regression tests.

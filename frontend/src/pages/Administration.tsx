@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "../components/ui/button";
 import { api, money } from "../lib/api";
@@ -65,7 +65,7 @@ export function Editor() {
   const navigate = useNavigate();
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const [kind, setKind] = useState("FIXED_PRICE");
+  const [selectedKind, setKind] = useState<string | null>(null);
   const cats = useQuery({
     queryKey: ["categories"],
     queryFn: () => api<Category[]>("/categories"),
@@ -76,9 +76,7 @@ export function Editor() {
     enabled: !!id,
   });
   const data = query.data;
-  useEffect(() => {
-    if (data) setKind(String(data.listing_type));
-  }, [data]);
+  const kind = selectedKind ?? String(data?.listing_type ?? "FIXED_PRICE");
   if (id && query.isPending) return <Loading />;
   return (
     <section className="section narrow">

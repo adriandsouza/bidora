@@ -77,3 +77,20 @@ hung during test discovery on Node 24; matching Chromium binaries were installed
 Verified on Node 24.24.0: strict TypeScript checking, ESLint, production build,
 frozen-lockfile Docker image build and all 10 desktop/mobile browser tests passed
 (12.2s). The Python backend was unchanged. Remote CI requires a new GitHub run.
+
+## Conservative support-policy updates — 2026-12-21
+
+Retained Node 24 LTS, security-supported Python 3.12 and supported PostgreSQL 17.
+Updated the identified unsupported/legacy components to Vite 6.4.6 (supported
+security-maintenance branch), ESLint 10.17.0 with compatible TypeScript/React lint
+plugins, nginx 1.30.9 stable and SQLAlchemy 2.0.59 maintenance. This is not a claim
+that every library has LTS: remaining dependencies retain tested stable pins and
+must be reviewed individually for security updates. Sources and boundaries are in
+README's support policy.
+
+New React lint checks prompted removal of redundant state/effect synchronization;
+clock-skew handling remains anchored to the server timestamp. No lint checks were
+disabled. Executed: 35 PostgreSQL backend tests passed (4.44s); 10 desktop/mobile
+browser tests passed (12.2s); TypeScript, lint, production build and Docker builds
+passed. Confirmed the deployed nginx binary reports 1.30.9. No PostgreSQL major
+upgrade or database-volume migration was performed.
