@@ -160,7 +160,7 @@ export function Catalogue({ auctions = false }: { auctions?: boolean }) {
       return n;
     });
   }
-  const shown = auctions ? data?.items.filter((p) => p.auction) : data?.items;
+  const shown = data?.items;
   return (
     <section className="section">
       <p className="eyebrow">

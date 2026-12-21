@@ -32,6 +32,15 @@ def available():
     )
 
 
+def keyword_match(query: str):
+    return or_(
+        *[
+            Product.title.ilike(f"%{word}%") | Product.description.ilike(f"%{word}%")
+            for word in query.split()
+        ]
+    )
+
+
 async def serialize(session, rows):
     ids = [p.id for p, _, _ in rows]
     images = (
@@ -108,9 +117,9 @@ async def products(
     intent = SearchIntent(semantic_query=q)
     degraded = False
     vector = None
-    async with Session() as session:
-        names = list((await session.scalars(select(Category.name))).all())
     if smart and q:
+        async with Session() as session:
+            names = list((await session.scalars(select(Category.name))).all())
         try:
             async with asyncio.timeout(settings.ai_timeout_seconds):
                 raw = await language().generate(
@@ -141,16 +150,9 @@ async def products(
         stmt = stmt.where(price <= max_price)
     if listing_type:
         stmt = stmt.where(Product.listing_type == listing_type)
+    base_stmt = stmt
     if q and vector is None:
-        words = intent.semantic_query.split()
-        stmt = stmt.where(
-            or_(
-                *[
-                    Product.title.ilike(f"%{word}%") | Product.description.ilike(f"%{word}%")
-                    for word in words
-                ]
-            )
-        )
+        stmt = stmt.where(keyword_match(intent.semantic_query))
     if vector is not None:
         stmt = stmt.join(
             ProductEmbedding,
@@ -166,19 +168,11 @@ async def products(
     async with Session() as session:
         total = await session.scalar(select(func.count()).select_from(stmt.subquery()))
         if vector is not None and not total:
-            # Models can be ready before backfill completes; continue using deterministic filters.
-            return await products(
-                q=intent.semantic_query,
-                category=category,
-                min_price=min_price,
-                max_price=max_price,
-                listing_type=listing_type,
-                sort=sort,
-                page=page,
-                size=size,
-                smart=False,
-                auction_only=auction_only,
-            )
+            # Backfill can lag behind inference. Reuse the same filters and session.
+            stmt = base_stmt.where(keyword_match(intent.semantic_query))
+            total = await session.scalar(select(func.count()).select_from(stmt.subquery()))
+            vector = None
+            degraded = True
         if vector is not None and sort == "newest":
             stmt = stmt.order_by(ProductEmbedding.vector.cosine_distance(vector))
         rows = (

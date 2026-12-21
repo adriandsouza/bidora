@@ -54,19 +54,16 @@ async def health():
     return {"status": "ok"}
 
 
-app.include_router(auth_router)
-app.include_router(auction_router)
-
-
-app.include_router(cart_router)
-app.include_router(orders_router)
-
-
-app.include_router(catalogue_router)
-
-app.include_router(admin_router)
-
-app.include_router(ai_router)
+for router in (
+    auth_router,
+    auction_router,
+    cart_router,
+    orders_router,
+    catalogue_router,
+    admin_router,
+    ai_router,
+):
+    app.include_router(router)
 
 
 @app.exception_handler(HTTPException)

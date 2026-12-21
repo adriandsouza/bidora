@@ -31,24 +31,25 @@ export function Detail() {
   const [bidError, setBidError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [image, setImage] = useState(0);
+  const auctionId = p?.auction?.id;
   const state = useQuery({
-    queryKey: ["auction", p?.auction?.id],
-    queryFn: () => api<AuctionState>("/auctions/" + p!.auction!.id),
-    enabled: !!p?.auction,
+    queryKey: ["auction", auctionId],
+    queryFn: () => api<AuctionState>("/auctions/" + auctionId),
+    enabled: auctionId !== undefined,
     refetchInterval: 3000,
   });
   const a = state.data;
   useEffect(() => {
-    if (!p?.auction) return;
-    const source = new EventSource("/api/auctions/" + p.auction.id + "/events");
+    if (auctionId === undefined) return;
+    const source = new EventSource("/api/auctions/" + auctionId + "/events");
     source.addEventListener("state", (event) =>
       qc.setQueryData(
-        ["auction", p.auction!.id],
+        ["auction", auctionId],
         JSON.parse((event as MessageEvent).data),
       ),
     );
     return () => source.close();
-  }, [p?.auction, p, qc]);
+  }, [auctionId, qc]);
   if (error) return <ErrorBox error={error} />;
   if (!p) return <Loading />;
   async function bid(quick = false) {
@@ -63,11 +64,10 @@ export function Detail() {
       });
       notify("Your bid was accepted.");
       setAmount("");
-      await qc.invalidateQueries({ queryKey: ["auction", p.auction.id] });
     } catch (e) {
       setBidError(e);
-      await qc.invalidateQueries({ queryKey: ["auction", p.auction.id] });
     } finally {
+      await qc.invalidateQueries({ queryKey: ["auction", auctionId] });
       setBusy(false);
     }
   }

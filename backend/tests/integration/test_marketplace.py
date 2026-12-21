@@ -353,3 +353,73 @@ async def test_twenty_http_requests_one_accepted(fixture):
     async with Session() as s:
         assert await s.scalar(select(func.count()).select_from(Bid).where(Bid.auction_id == a)) == 1
         assert (await s.get(Auction, a)).highest_bid == Decimal("100")
+
+
+async def test_search_without_embeddings_preserves_interpreted_filters(fixture, monkeypatch):
+    from app.ai.providers.clients import OllamaProvider
+    from app.ai.search.schemas import SearchIntent
+    from app.core.config import settings
+
+    _, product_id, _ = fixture
+    async with Session() as session:
+        product = await session.get(Product, product_id)
+        category = await session.get(Category, product.category_id)
+    intent = SearchIntent(
+        semantic_query="Test product", category=category.name, max_price=Decimal("200")
+    )
+
+    async def generate(*args, **kwargs):
+        return intent.model_dump_json()
+
+    async def embed(*args, **kwargs):
+        return [1.0] + [0.0] * (settings.embedding_dimensions - 1)
+
+    monkeypatch.setattr(OllamaProvider, "generate", generate)
+    monkeypatch.setattr(OllamaProvider, "embed", embed)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/api/products", params={"q": "test", "smart": "true", "auction_only": "true"}
+        )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["ai_fallback"] is True
+    assert result["filters"] == intent.model_dump(mode="json")
+    assert [item["id"] for item in result["items"]] == [product_id]
+
+
+async def test_admin_roundtrip_preserves_product_and_auction_fields(fixture):
+    _, product_id, users = fixture
+    async with Session.begin() as session:
+        user = await session.get(User, users[0])
+        user.role = "ADMIN"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Origin": "http://localhost:8080"},
+    ) as client:
+        response = await client.post(
+            "/api/auth/login", json={"email": user.email, "password": "TestingPassword!123"}
+        )
+        assert response.status_code == 200
+        # Add an image through the same admin update path used by the form.
+        product = await client.get(f"/api/admin/products/{product_id}")
+        body = product.json()
+        body.update(
+            title="Edited auction title",
+            specifications={"Condition": "New"},
+            tags=["edited"],
+            reserve_price="150.00",
+        )
+        response = await client.put(
+            f"/api/admin/products/{product_id}",
+            json=body,
+            headers={"X-CSRF-Token": client.cookies["csrf"]},
+        )
+        assert response.status_code == 200
+        updated = (await client.get(f"/api/admin/products/{product_id}")).json()
+        assert updated == body
+        public = (await client.get(f"/api/products/{product_id}")).json()
+        assert public["title"] == body["title"]
+        assert "reserve_price" not in public["auction"]

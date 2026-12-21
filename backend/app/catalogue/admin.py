@@ -15,6 +15,25 @@ from app.core.security import admin
 router = APIRouter(prefix="/api/admin", tags=["Administration"], dependencies=[Depends(admin)])
 
 
+PRODUCT_FIELDS = {
+    "title",
+    "description",
+    "category_id",
+    "price",
+    "stock",
+    "listing_type",
+    "specifications",
+    "tags",
+}
+AUCTION_FIELDS = {
+    "start_time",
+    "end_time",
+    "starting_price",
+    "minimum_increment",
+    "reserve_price",
+}
+
+
 class ProductInput(BaseModel):
     title: str = Field(min_length=3, max_length=200)
     description: str = Field(min_length=10, max_length=10000)
@@ -98,18 +117,7 @@ async def save(body: ProductInput, product_id: int | None):
             raise Conflict("Listing type cannot be changed after creation")
         if await session.get(Category, body.category_id) is None:
             raise Conflict("Unknown category")
-        fields = body.model_dump(
-            include={
-                "title",
-                "description",
-                "category_id",
-                "price",
-                "stock",
-                "listing_type",
-                "specifications",
-                "tags",
-            }
-        )
+        fields = body.model_dump(include=PRODUCT_FIELDS)
         if product is None:
             product = Product(**fields)
             session.add(product)
@@ -118,15 +126,7 @@ async def save(body: ProductInput, product_id: int | None):
             for key, value in fields.items():
                 setattr(product, key, value)
         if body.listing_type != "FIXED_PRICE":
-            rules = body.model_dump(
-                include={
-                    "start_time",
-                    "end_time",
-                    "starting_price",
-                    "minimum_increment",
-                    "reserve_price",
-                }
-            )
+            rules = body.model_dump(include=AUCTION_FIELDS)
             if auction:
                 for key, value in rules.items():
                     setattr(auction, key, value)
@@ -163,31 +163,11 @@ async def editable(product_id: int):
         image = await session.scalar(
             select(ProductImage).where(ProductImage.product_id == product_id)
         )
-        data = {
-            key: getattr(p, key)
-            for key in [
-                "title",
-                "description",
-                "category_id",
-                "price",
-                "stock",
-                "listing_type",
-                "specifications",
-                "tags",
-            ]
-        }
+        data = {field: getattr(p, field) for field in PRODUCT_FIELDS}
         data["image"] = image.path if image else "/images/furniture.jpg"
         if a:
-            data.update(
-                {
-                    key: getattr(a, key)
-                    for key in [
-                        "start_time",
-                        "end_time",
-                        "starting_price",
-                        "minimum_increment",
-                        "reserve_price",
-                    ]
-                }
-            )
-        return data
+            data.update({field: getattr(a, field) for field in AUCTION_FIELDS})
+        return {
+            field: str(value) if isinstance(value, Decimal) else value
+            for field, value in data.items()
+        }

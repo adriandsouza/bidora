@@ -84,9 +84,6 @@ services:
     entrypoint: [/bin/sh, -c]
     command:
       - 'until ollama list; do sleep 2; done; ollama show "$${LLM_MODEL}" >/dev/null 2>&1 || ollama pull "$${LLM_MODEL}"; ollama show "$${EMBEDDING_MODEL}" >/dev/null 2>&1 || ollama pull "$${EMBEDDING_MODEL}"'
-    env_file:
-      - path: .env.example
-        required: true
     depends_on: [ollama]
 volumes:
   database:

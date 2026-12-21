@@ -48,3 +48,21 @@ Frontend 5xx errors now explain temporary service unavailability, expose a retry
 action and omit unfinished counts/false empty results. The expanded browser suite
 passed all 10 desktop/mobile cases, including recovery from an injected HTTP 502.
 TypeScript production build and ESLint passed. No backend business logic changed.
+
+## Simplicity and dependency cleanup — 2026-12-21
+
+Removed the duplicate benchmark entrypoint, one-time image download scripts, unused
+recommendations package, unused session dependency and completed implementation plan.
+Removed unused tailwind-merge, eslint-plugin-react-refresh and psycopg-pool packages;
+regenerated both dependency lockfiles. Runtime benchmarking remains available as
+`python -m app.ai.benchmark`, and all catalogue images remain bundled locally.
+
+Centralized admin field lists and embedding source serialization, removed recursive
+search fallback and duplicate frontend refresh/filter logic. Admin edit responses
+now serialize monetary fields consistently as strings. Two PostgreSQL regression
+tests cover admin field round-trips and filter-preserving fallback during backfill.
+
+Executed: 35 backend tests passed (4.36s); 10 desktop/mobile Playwright cases passed
+(15.5s); Ruff lint/format, strict TypeScript production build, ESLint and Docker builds
+passed. CI actions now declare native Node 24 runtimes; remote workflow execution
+remains to be checked on GitHub after these commits are pushed.

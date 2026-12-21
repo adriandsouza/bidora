@@ -10,8 +10,3 @@ class Base(DeclarativeBase):
 
 engine = create_async_engine(settings.database_url, pool_pre_ping=True)
 Session = async_sessionmaker(engine, expire_on_commit=False)
-
-
-async def session_dependency():
-    async with Session() as session:
-        yield session

@@ -21,15 +21,20 @@ def valid_vector(vector: list[float]) -> list[float]:
     return vector
 
 
+def embedding_text(product: Product, category: str) -> str:
+    return json.dumps(
+        [product.title, product.description, category, product.specifications, product.tags],
+        sort_keys=True,
+    )
+
+
 async def backfill() -> int:
     provider = embeddings()
     count = 0
     async with Session() as session:
         rows = (await session.execute(select(Product, Category.name).join(Category))).all()
     for p, category in rows:
-        source = json.dumps(
-            [p.title, p.description, category, p.specifications, p.tags], sort_keys=True
-        )
+        source = embedding_text(p, category)
         fingerprint = hashlib.sha256(source.encode()).hexdigest()
         async with Session() as session:
             old = await session.get(ProductEmbedding, p.id)
@@ -41,16 +46,7 @@ async def backfill() -> int:
             current = await session.scalar(
                 select(Product).where(Product.id == p.id).with_for_update()
             )
-            latest = json.dumps(
-                [
-                    current.title,
-                    current.description,
-                    category,
-                    current.specifications,
-                    current.tags,
-                ],
-                sort_keys=True,
-            )
+            latest = embedding_text(current, category)
             if latest != source or current.category_id != p.category_id:
                 continue
             await session.merge(

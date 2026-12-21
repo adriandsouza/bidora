@@ -51,7 +51,6 @@ export interface AuctionState {
   highest_bidder_id: number | null;
   minimum_bid: string;
   revision: number;
-  bid_count?: number;
   history: { id: number; amount: string; bidder: string; created_at: string }[];
 }
 export interface Order {
