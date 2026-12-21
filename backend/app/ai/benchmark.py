@@ -1,6 +1,4 @@
-"""Run inside backend: uv run python -m app.ai.benchmark --runs 3.
-Outputs measured JSON, never sample performance claims. Hosted is tested only with a key.
-"""
+"""Measure inference latency and schema validity for local and configured hosted models."""
 
 import argparse
 import asyncio

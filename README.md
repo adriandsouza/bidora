@@ -543,7 +543,7 @@ docker compose exec backend uv run python -m app.seed --reset-demo
 
 The reset only touches tagged unbid, unsold auctions and preserves unrelated data.
 It will not erase real accepted bids to recreate a timer. For a previously bid demo,
-create another short auction in the admin page. Follow the [seven-minute demo script](docs/demo-script.md).
+create another short auction in the admin page.
 
 ## Optional Docker debugging
 
@@ -642,18 +642,16 @@ stock and add accepted bids; they must run against development data. Test projec
 cover desktop and mobile, two independent buyer contexts and mock checkout failure.
 The UI tests also prohibit external asset requests.
 
-Actual executed checks and their limits are recorded in [verification.md](docs/verification.md).
-Screenshots are real Playwright captures, not mockups. GitHub Actions is configured;
-its remote execution has not been verified.
+See [test results and limitations](docs/verification.md). GitHub Actions runs the
+checks in CI; remote execution has not been verified.
 
 ## AI, offline operation and limitations
 
-The two selected AI features ran against real local inference: structured search
-returned an INR ceiling of 50000 for “red leather sofa under 50k”, and all 36 products
-received real embeddings. Similar-product retrieval returned actual stored products.
-Stopping Ollama was tested: ordinary keyword search continued with a fallback indicator.
-Initial language model load can exceed the default budget on slower CPUs; the UI
-remains usable and the budget is configurable.
+Natural-language search extracts filters such as an INR ceiling of 50000 from
+“red leather sofa under 50k” and combines them with embedding similarity. Product
+recommendations use stored catalogue embeddings. When Ollama is unavailable, search
+falls back to keywords and shows a fallback indicator. Initial model loading can
+exceed the timeout on slower CPUs; the timeout is configurable.
 
 After image/model/dependency downloads and Docker builds, `docker compose up -d`
 reuses local images and volumes. Fonts, photographs and browser code are bundled.
@@ -668,8 +666,7 @@ photos are representative and some listings share category imagery; product gall
 support multiple stored images but the admin form currently selects one local image;
 admin specifications use an editable JSON object. Proxy bidding and the optional
 listing assistant are not implemented. Hosted inference is implemented but unverified
-without credentials. The full scope/evidence checklist is in
-[verification.md](docs/verification.md).
+without credentials. See [verification limits](docs/verification.md#scope-and-limits).
 
 Generation and embeddings use separate Python Protocols. Product embeddings include
 canonical title, description, category, specifications and tags. Source fingerprints
@@ -697,39 +694,11 @@ semantic relevance evaluation, payment expiry and sale reason tracking; adopt
 LISTEN/NOTIFY only after measuring connection demand. Proxy bidding needs a separate,
 fully tested deterministic resolution design.
 
-## Requirements coverage
-
-| Area | Delivered / verification |
-|---|---|
-| Stack, modules, normalized schema | Implemented; migrations executed on PostgreSQL |
-| Authentication and authorization | Implemented; buyer/admin and order isolation tested |
-| Catalogue and admin | Implemented; discovery and admin API fixture creation exercised |
-| Bids and anti-sniping | Implemented; increment, timing, retries and 20-way races tested |
-| Closure, reserve and winner payment | Implemented; closure and unique allocation tested |
-| SSE and fallback polling | Implemented; two independent buyers verified |
-| Cart, Buy Now and checkout | Implemented; stock races, conflicts and rollback tested |
-| Structured search and recommendations | Real local inference and pgvector retrieval verified |
-| Hosted AI adapter | Implemented; unverified without credentials |
-| Compose, seed, models and persistence | Built and started; migrations, seed and 36 embeddings verified |
-| Frontend quality | Strict TS, ESLint, build and 30 desktop/mobile browser cases pass |
-| CI | Configured; remote execution unverified |
-| Offline operation | Storefront/Swagger assets and isolated-network container restart verified; physical disconnection unverified |
-| Documentation and benchmark | Included; measured local results committed |
-| Proxy bidding | Optional bonus intentionally omitted |
-| Seller listing assistant | Optional feature not implemented |
-
-Before submission: review the documented UI/data trade-offs, record the demo with
-fresh unbid timers, and optionally configure hosted credentials to run its adapter
-and comparative benchmark. Confirm whether the evaluator requires a disconnected
-restart beyond the local-asset/offline-provider checks already performed.
-
 ## Support policy
 
 Use long-supported runtime/database releases and maintained stable libraries. These
 are different policies: React, FastAPI and most tooling do not provide an LTS label.
 A pinned version or passing tests does not create an LTS/security guarantee.
-
-Reviewed on 21 December 2026:
 
 | Component | Selected series | Upstream policy |
 |---|---|---|
@@ -748,6 +717,5 @@ Sources: [Node](https://github.com/nodejs/Release),
 [Vite](https://vite.dev/releases), [ESLint](https://eslint.org/version-support/),
 [nginx](https://nginx.org/en/download.html).
 
-Other libraries retain tested, pinned stable versions; this review does not certify
-that every dependency has a formal support commitment or is free of advisories.
-Recheck these windows before deployment and update lockfiles with regression tests.
+Other dependencies are pinned in the lockfiles. Check support windows and run
+dependency audits before deployment.
