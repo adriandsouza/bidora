@@ -529,6 +529,10 @@ scale, LISTEN/NOTIFY fanout would reduce repeated per-client reads.
 
 ## Demo workflow
 
+[Watch or download the demo recording](artifacts/bidora-demo.mp4)
+(5 minutes 40 seconds, 1080p, English captions, no narration). It shows real local AI,
+two independent buyers, anti-sniping, checkout, timed closure and winner payment.
+
 The initial seed is idempotent. Three unbid furniture auctions initially end in
 3, 6 and 9 minutes. Model downloads do not delay marketplace startup, so reset the
 unbid demo timers immediately before recording:

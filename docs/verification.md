@@ -2,8 +2,9 @@
 
 Reviewed on 21 December 2026 against the supplied original “Full-Stack Take-Home:
 Catalogue + Bidding Marketplace with AI” brief. Required core functionality is
-implemented. The final commit/upload and 5–8 minute recording remain submission
-steps; optional bonuses are distinguished from required features below.
+implemented. The captioned recording is included; publishing the latest repository
+and checking remote CI remain submission steps. Optional bonuses are distinguished
+from required features below.
 
 ## Executed checks
 
@@ -118,8 +119,8 @@ with `docker compose -f docker-compose.test.yml down -v`.
 
 ## Before submission
 
-- Review and commit the working tree: changes remain intentionally uncommitted.
-- Review the original-brief deliverables below; required recording has not been supplied.
+- Publish the latest commits and review the original-brief deliverables below.
+- Watch the included captioned MP4 before sharing it with the evaluator.
 - Record the seven-minute demo after resetting eligible unbid timers with the README
   command; sold-out fixed-price demo stock must be replenished through admin if needed.
 - Hosted inference and its comparative benchmark can be checked when credentials exist.
@@ -144,8 +145,8 @@ with `docker compose -f docker-compose.test.yml down -v`.
 | One-command startup, real DB, mobile UI and bid tests | Verified locally |
 | README / architecture / data model / trade-offs / next week | Included |
 | Seed: three test users, three auctions within ten minutes | Implemented; development timer-reset command included |
-| Git repository with genuine incremental history | Exists; latest working-tree changes still need a commit |
-| 5–8 minute screen recording | Not found in repository or supplied in the conversation |
+| Git repository with genuine incremental history | Present; final recording added as a separate milestone |
+| 5–8 minute screen recording | [Included MP4](../artifacts/bidora-demo.mp4): 5m 40s, 1080p, captioned without narration |
 | Local LLM / Docker / offline bonus | Implemented; cached-image isolated-network restart checked |
 | Local-versus-hosted comparison bonus | Script included; hosted results unverified without credentials |
 | Proxy bidding / hosted-demo bonuses | Intentionally omitted |
