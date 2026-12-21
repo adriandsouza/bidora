@@ -44,7 +44,8 @@ export const money = (value: string | number | null | undefined) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(Number(value ?? 0));
 export { date } from "./datetime";
 export const key = () => crypto.randomUUID();

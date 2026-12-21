@@ -248,3 +248,70 @@ test("dark theme stays readable and responsive across marketplace pages", async 
     ).toBe("rgb(245, 245, 247)");
   }
 });
+
+test("API documentation loads without external assets", async ({
+  page,
+  baseURL,
+}) => {
+  const external: string[] = [];
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== new URL(baseURL!).origin) {
+      external.push(url.href);
+      return route.abort();
+    }
+    return route.continue();
+  });
+  await page.goto("/docs");
+  await expect(page.locator(".swagger-ui .opblock").first()).toBeVisible();
+  await expect(page.locator(".swagger-ui .info .title")).toContainText(
+    "Bidora",
+  );
+  expect(external).toEqual([]);
+});
+
+test("My Wins shows the won item, Pay Now action and correct empty state", async ({
+  page,
+}) => {
+  const regularOrder = {
+    id: 4566,
+    title: null,
+    total: "200.00",
+    auction_id: null,
+    status: "PAID",
+    created_at: "2026-12-21T00:00:00Z",
+  };
+  let orders = [
+    regularOrder,
+    {
+      id: 4567,
+      title: "Won heritage watch",
+      total: "100.00",
+      auction_id: 321,
+      status: "PENDING_PAYMENT",
+      created_at: "2026-12-21T00:00:00Z",
+    },
+  ];
+  await page.route("**/api/orders", (route) => route.fulfill({ json: orders }));
+  await page.goto("/wins");
+  await expect(
+    page.getByRole("heading", { name: "Won heritage watch", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Pay Now", exact: true }),
+  ).toHaveAttribute("href", "/orders/4567");
+  await expect(
+    page.getByRole("link", { name: "Pay Now", exact: true }),
+  ).toHaveCSS("color", "rgb(255, 255, 255)");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBeTruthy();
+  await expect(page.getByText("Order #4566", { exact: true })).toHaveCount(0);
+  orders = [regularOrder];
+  await page.reload();
+  await expect(
+    page.getByText("Your next favourite is still out there."),
+  ).toBeVisible();
+});

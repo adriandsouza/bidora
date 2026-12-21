@@ -26,7 +26,8 @@ export function Layout() {
   }, [notice]);
   async function logout() {
     await api("/auth/logout", { method: "POST" });
-    qc.removeQueries({ queryKey: ["me"] });
+    await qc.cancelQueries();
+    qc.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
     qc.setQueryData(["me"], null);
     navigate("/");
   }

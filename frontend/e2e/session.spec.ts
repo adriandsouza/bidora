@@ -78,3 +78,75 @@ test("login refreshes guest state and logout stops session checks", async ({
   ).toBeVisible();
   expect(responses).toEqual([200]);
 });
+
+test("switching accounts clears the previous buyer's cached orders", async ({
+  page,
+}) => {
+  let secondBuyer = false;
+  let releaseOrders: (() => void) | undefined;
+  const heldResponse = new Promise<void>((resolve) => {
+    releaseOrders = resolve;
+  });
+  await page.route("**/api/orders", async (route) => {
+    if (secondBuyer) {
+      await heldResponse;
+      await route.fulfill({ json: [] });
+    } else {
+      await route.fulfill({
+        json: [
+          {
+            id: 987654,
+            total: "100.00",
+            status: "PAID",
+            auction_id: null,
+            created_at: "2026-12-21T00:00:00Z",
+          },
+        ],
+      });
+    }
+  });
+  async function signIn(email: string) {
+    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill("BidoraDemo!2026");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL("/");
+  }
+  await page.goto("/login");
+  await signIn("aanya@bidora.example.com");
+  await page.goto("/orders");
+  await expect(
+    page.getByRole("heading", { name: "Order #987654", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Log out" }).click();
+  await page
+    .locator("header")
+    .getByRole("link", { name: "Sign in", exact: true })
+    .click();
+  secondBuyer = true;
+  await signIn("rohan@bidora.example.com");
+  const menu = page.getByRole("button", { name: "Toggle navigation" });
+  if (
+    (await menu.isVisible()) &&
+    (await menu.getAttribute("aria-expanded")) === "false"
+  )
+    await menu.click();
+  const requested = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/api/orders",
+  );
+  await page.getByRole("link", { name: "Orders", exact: true }).click();
+  await requested;
+  try {
+    // Keep buyer B's response pending: buyer A's cached order must never render meanwhile.
+    await expect(
+      page.getByRole("heading", { name: "Your orders", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Order #987654", exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    releaseOrders!();
+  }
+  await expect(
+    page.getByText("Your next favourite is still out there."),
+  ).toBeVisible();
+});

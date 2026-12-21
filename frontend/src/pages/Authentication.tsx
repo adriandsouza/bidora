@@ -49,6 +49,10 @@ export function Auth({ register = false }: { register?: boolean }) {
                   : { email: values.email, password: values.password },
               ),
             });
+            await qc.cancelQueries();
+            qc.removeQueries({
+              predicate: (query) => query.queryKey[0] !== "me",
+            });
             await qc.invalidateQueries({ queryKey: ["me"] });
             navigate("/");
           } catch (e) {

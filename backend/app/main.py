@@ -1,9 +1,12 @@
+from pathlib import Path
 from secrets import compare_digest
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from app.ai.router import router as ai_router
@@ -19,7 +22,26 @@ from app.orders.router import router as orders_router
 
 configure_logging()
 
-app = FastAPI(title="Bidora", version="1.0.0")
+app = FastAPI(title="Bidora", version="1.0.0", docs_url=None, redoc_url=None)
+app.mount(
+    "/api/docs-assets",
+    StaticFiles(directory=Path(__file__).parent / "static" / "swagger"),
+    name="docs-assets",
+)
+
+
+@app.get("/docs", include_in_schema=False)
+async def api_docs():
+    return get_swagger_ui_html(
+        openapi_url="/openapi.json",
+        title="Bidora API",
+        swagger_js_url="/api/docs-assets/swagger-ui-bundle.js",
+        swagger_css_url="/api/docs-assets/swagger-ui.css",
+        swagger_favicon_url="data:,",
+        swagger_ui_parameters={"validatorUrl": None},
+    )
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
@@ -35,8 +57,10 @@ async def csrf_guard(request: Request, call_next):
         origin = request.headers.get("origin")
         if origin not in settings.allowed_origins:
             return JSONResponse({"error": {"message": "Untrusted request origin"}}, status_code=403)
-        if request.cookies.get("session") and not compare_digest(
-            request.cookies.get("csrf", ""), request.headers.get("x-csrf-token", "!")
+        csrf_cookie = request.cookies.get("csrf", "")
+        csrf_header = request.headers.get("x-csrf-token", "")
+        if request.cookies.get("session") and (
+            not csrf_cookie or not csrf_header or not compare_digest(csrf_cookie, csrf_header)
         ):
             return JSONResponse({"error": {"message": "CSRF validation failed"}}, status_code=403)
     return await call_next(request)

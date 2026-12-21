@@ -55,6 +55,7 @@ export interface AuctionState {
 }
 export interface Order {
   id: number;
+  title?: string | null;
   total: string;
   status: string;
   auction_id: number | null;
@@ -63,6 +64,7 @@ export interface Order {
     title: string;
     quantity: number;
     unit_price: string;
+    line_total: string;
     product_id: number;
   }[];
 }

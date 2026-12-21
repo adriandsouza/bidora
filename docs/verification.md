@@ -1,156 +1,151 @@
-# Verification record
+# Submission verification
 
-Final local verification on 2026-12-20:
+Reviewed on 21 December 2026 against the supplied original “Full-Stack Take-Home:
+Catalogue + Bidding Marketplace with AI” brief. Required core functionality is
+implemented. The final commit/upload and 5–8 minute recording remain submission
+steps; optional bonuses are distinguished from required features below.
 
-- Python 3.12 in the isolated Docker test stack: 33 tests passed in 3.43s using
-  real PostgreSQL/pgvector; Ruff lint and format checks passed for 52 Python files.
-- This includes 20 independent-session identical bids and 20 concurrent HTTP bids,
-  each verifying one accepted result and one persisted row.
-- React strict TypeScript check, ESLint and production build passed.
-- Eight Playwright cases passed: discovery, two-browser bidding, declined/successful
-  checkout and external-asset blocking, each on desktop and mobile. Live bidding
-  fixtures are created through the protected admin API, independently of seed timers.
-- All application images built, fresh migrations ran and 36 products seeded.
-- All 36 real Ollama embeddings were stored. Real structured search returned
-  max_price=50000 with no fallback; similar-product retrieval returned stored products.
-- Ollama was stopped deliberately: keyword search returned fallback=true and a result.
-- Actual one-run-per-query local inference timings are in benchmark-local.json;
-  they are small-sample observations, not representative performance claims.
+## Executed checks
 
-Unverified: hosted inference/comparative benchmarks without a supplied key, remote
-GitHub Actions execution, and a full computer-disconnected restart. Photos/fonts
-are bundled; browser external-request blocking is covered by the offline-assets case.
-Proxy bidding and seller listing assistance are optional and not implemented.
+| Check | Actual result |
+|---|---|
+| Isolated PostgreSQL backend suite | **39 passed in 5.06s**; Ruff lint and formatting passed |
+| Desktop/mobile Playwright suite | **30 passed in 21.6s** |
+| Strict TypeScript, ESLint, production build | Passed |
+| Normal Docker Compose build/start | Passed; frontend/backend/worker/embeddings images built |
+| Fresh database initialization | 6 categories/36 seed products; empty-database migrations through `0002` tested separately |
+| Seed distribution/idempotency | 12 listings of each type; repeat seeding preserved existing records |
+| Model initializer and embedding backfill | Cached models found; 36 initial products received real embeddings |
+| Real structured search | Warm request interpreted Furniture and max_price 50000, without fallback |
+| Real similar products | pgvector returned other available catalogue products, excluding the source |
+| Ollama unavailable | Smart search fell back; ordinary catalogue remained usable; readiness became false |
+| Container offline restart | Cached-image restart on an internal Docker network passed; internet egress blocked |
+| Live closure worker | Allocated exactly one pending winner order; late bid rejected; repeat payment safe |
+| Optional debugging | Real debug adapter attachment, mapped breakpoint, variable inspection and resume verified |
+| Frontend dependency audit | `pnpm audit`: no known vulnerabilities in production or development dependencies |
+| Python runtime dependency audit | `pip-audit`: no known vulnerabilities in exported runtime dependencies |
+| Secrets/documentation checks | High-confidence secret patterns, relative file links, code fences and Mermaid checked |
+| Normal HTTP smoke check | `/admin`, `/api/health`, `/docs` and local Swagger JS/CSS returned HTTP 200 |
 
-Reproducible isolated backend verification (Docker only):
+The backend suite uses PostgreSQL, not SQLite or transaction mocks. It includes
+20 coordinated independent-session bids and 20 concurrent HTTP bids, checking both
+responses and persisted state. Increment/deadline validation, retries, anti-sniping,
+reserve outcomes, workers, bid/closure and bid/Buy Now races, stock races, checkout,
+authorization, isolation and AI failure handling are covered. The exact 120-second
+anti-sniping boundary is checked deterministically in the pure rule tests.
+
+Browser tests include two independent buyer contexts, committed live bid updates,
+failed/successful checkout, guest/session behavior, cross-account cache isolation,
+IST scheduling from a non-Indian timezone, themes, mobile layouts and locally served
+API documentation. Screenshot files are actual captures inspected during the review.
+
+## Fixes and cleanup in this review
+
+- Reject empty CSRF cookie/header pairs for authenticated writes; regression checked.
+- Clear cached buyer data at login/logout to prevent another account seeing stale
+  orders while its own response is pending. Added a browser regression test.
+- Preserve paise in price display. Order line totals now come from backend Decimal
+  arithmetic; a checkout test verifies 0.10 × 3 remains exactly 0.30.
+- Show the empty state when My Wins has no matching auction orders.
+- Replace vulnerable dependency versions, update both lockfiles, rerun tests/audits.
+- Bundle Swagger UI assets/licenses locally and remove unused ReDoc/CDN integration.
+- Keep architecture, data model, concurrency and AI explanations in README; remove
+  duplicate reference/study documents and consolidate repeated verification notes.
+- Remove unused proxy-storage scaffolding: the original brief makes proxy bidding
+  optional and does not require its storage without a working engine.
+- Fix the PostgreSQL first-start health-check race: wait for TCP readiness instead
+  of the temporary initialization server in Compose, test Compose and CI.
+- Show the won item title and an explicit Pay Now action in My Wins. Use the order
+  item snapshot in one joined query, preserving buyer isolation and historical titles.
+- Preserve optional debugging. Remove the optional admin stock-filter exercise
+  at the user's request; Catalogue management shows all products.
+
+## Verification scope and limitations
+
+The fresh-stack check used separate database/signing-key volumes, port 18080 and a
+disposable Compose project; existing user data was not reset. It reused the downloaded
+model volume. Model initialization skipped already-downloaded models; initial model
+network downloads were not repeated in this round.
+
+A cold model exceeded the default 10-second search budget and correctly fell back.
+A subsequent warm API query completed in 6.16s with validated filters; a separate
+provider probe completed in 6.89s. These are individual observations, not performance
+benchmarks. Historical measured benchmark output remains in benchmark-local.json.
+
+Offline verification restarted containers with `--pull never` on an internal network,
+confirmed outbound internet was blocked, and exercised application/API routes from an
+internal client. Local assets and Swagger were also checked with external browser
+requests blocked. This is not a full physically disconnected computer/daemon restart.
+
+The live-worker fixture alone had its deadline advanced in the disposable database,
+so expiry could be checked without waiting minutes; the real worker created the order.
+The debug adapter was exercised programmatically; VS Code GUI interaction itself was
+not automated. No hosted credentials were supplied and remote GitHub Actions runs
+were not observed. Dependency audits and pattern scans are not a penetration test or
+a guarantee against unknown vulnerabilities; bundled Swagger assets are recorded
+separately with their upstream licenses.
+
+Proxy bidding and the optional listing assistant are omitted. No unused proxy
+configuration table, endpoints or automatic bid resolution remain. Other trade-offs:
+mock payments, no pending-payment expiry/refunds/shipping, representative photography,
+single-image selection in admin, category-only recommendation fallback, and database
+snapshot polling for SSE rather than LISTEN/NOTIFY.
+
+## Reproduce
+
+From the repository root, with Docker:
 
 ```sh
+docker compose up --build
 docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from tests
-docker compose -f docker-compose.test.yml down -v
 ```
 
-The second command deletes only the dedicated disposable test project's data.
+With the documented Node.js 24/pnpm setup, while the app is running:
 
-Final browser suite: 8 passed in 10.2s. TypeScript and ESLint were rerun successfully.
-Compose startup, health, migration 0002 and 36 seeded embeddings were checked again
-after the environment restart. Browser tests create additional demonstration listings
-and consume stock; the seed itself still contains 36 products. No remote was pushed.
+```sh
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend typecheck
+pnpm --dir frontend lint
+pnpm --dir frontend build
+pnpm --dir frontend exec playwright install --with-deps chromium
+PLAYWRIGHT_BASE_URL=http://localhost:8080 pnpm --dir frontend test:e2e
+pnpm --dir frontend audit
+```
 
-## Backend address change regression — 2026-12-20
+Browser tests consume development stock and add bid fixtures; use disposable demo data.
+The test Compose project is separate from marketplace data. Its volumes can be deleted
+with `docker compose -f docker-compose.test.yml down -v`.
 
-A recreated backend received a new Docker address while nginx retained the old
-address, causing HTTP 502 catalogue requests. The nginx upstream now uses Docker's
-DNS resolver with a five-second refresh and a shared upstream zone. Verified by
-reserving the old backend IP and recreating the backend at a different IP: catalogue
-requests through the unchanged frontend returned HTTP 200 again.
+## Before submission
 
-Frontend 5xx errors now explain temporary service unavailability, expose a retry
-action and omit unfinished counts/false empty results. The expanded browser suite
-passed all 10 desktop/mobile cases, including recovery from an injected HTTP 502.
-TypeScript production build and ESLint passed. No backend business logic changed.
-
-## Simplicity and dependency cleanup — 2026-12-21
-
-Removed the duplicate benchmark entrypoint, one-time image download scripts, unused
-recommendations package, unused session dependency and completed implementation plan.
-Removed unused tailwind-merge, eslint-plugin-react-refresh and psycopg-pool packages;
-regenerated both dependency lockfiles. Runtime benchmarking remains available as
-`python -m app.ai.benchmark`, and all catalogue images remain bundled locally.
-
-Centralized admin field lists and embedding source serialization, removed recursive
-search fallback and duplicate frontend refresh/filter logic. Admin edit responses
-now serialize monetary fields consistently as strings. Two PostgreSQL regression
-tests cover admin field round-trips and filter-preserving fallback during backfill.
-
-Executed: 35 backend tests passed (4.36s); 10 desktop/mobile Playwright cases passed
-(15.5s); Ruff lint/format, strict TypeScript production build, ESLint and Docker builds
-passed. CI actions now declare native Node 24 runtimes; remote workflow execution
-remains to be checked on GitHub after these commits are pushed.
-
-## Node.js 24 upgrade — 2026-12-21
-
-Frontend Docker builds now use node:24-bookworm-slim. `.nvmrc` selects Node 24,
-CI reads that file, package engines require 24.x, and Node 24 type definitions are
-pinned in the lockfile. Playwright was upgraded to 1.66.1 after the previous version
-hung during test discovery on Node 24; matching Chromium binaries were installed.
-
-Verified on Node 24.24.0: strict TypeScript checking, ESLint, production build,
-frozen-lockfile Docker image build and all 10 desktop/mobile browser tests passed
-(12.2s). The Python backend was unchanged. Remote CI requires a new GitHub run.
-
-## Conservative support-policy updates — 2026-12-21
-
-Retained Node 24 LTS, security-supported Python 3.12 and supported PostgreSQL 17.
-Updated the identified unsupported/legacy components to Vite 6.4.6 (supported
-security-maintenance branch), ESLint 10.17.0 with compatible TypeScript/React lint
-plugins, nginx 1.30.9 stable and SQLAlchemy 2.0.59 maintenance. This is not a claim
-that every library has LTS: remaining dependencies retain tested stable pins and
-must be reviewed individually for security updates. Sources and boundaries are in
-README's support policy.
-
-New React lint checks prompted removal of redundant state/effect synchronization;
-clock-skew handling remains anchored to the server timestamp. No lint checks were
-disabled. Executed: 35 PostgreSQL backend tests passed (4.44s); 10 desktop/mobile
-browser tests passed (12.2s); TypeScript, lint, production build and Docker builds
-passed. Confirmed the deployed nginx binary reports 1.30.9. No PostgreSQL major
-upgrade or database-volume migration was performed.
+- Review and commit the working tree: changes remain intentionally uncommitted.
+- Review the original-brief deliverables below; required recording has not been supplied.
+- Record the seven-minute demo after resetting eligible unbid timers with the README
+  command; sold-out fixed-price demo stock must be replenished through admin if needed.
+- Hosted inference and its comparative benchmark can be checked when credentials exist.
+- Inspect a real remote CI run after publishing the repository yourself.
 
 
-## Light/dark theme and storefront redesign — 2026-12-21
+## Original brief coverage
 
-Added a keyboard-accessible header toggle, system-aware initial appearance and
-local preference persistence with initialization before the first paint. Shared CSS
-color variables cover navigation, product cards, inputs, tables, errors, auction
-states and purchase pages. Local fonts and product photography remain unchanged.
-The homepage now highlights available fixed-price listings and includes category
-navigation; live auctions remain accessible from navigation and catalogue filters.
-
-Executed: 14 Playwright cases passed on desktop/mobile (15.5s), including persistence
-across reload/navigation, keyboard activation, dark-page overflow checks, bidding
-between light/dark browser contexts and declined/successful dark checkout. Strict
-TypeScript, ESLint, production build and frontend Docker image build passed.
-Inspected real light/dark screenshots; refreshed all four captures in screenshots/.
-No backend or database business logic was changed, so the backend suite was not rerun.
-
-The discovery test now selects a category with available stock instead of assuming
-Furniture always has inventory. Browser tests still consume demo inventory and
-create auction fixtures, as documented in the README.
-
-## Indian date formatting and auction scheduling — 2026-12-21
-
-Displayed dates now use dd-mm-yyyy, HH:mm IST. Admin inputs explicitly accept
-Indian wall-clock time and convert with UTC+05:30, independent of the device
-timezone. Invalid calendar dates and times are rejected before submission.
-
-Executed: four focused Playwright cases passed across desktop/mobile (2.0s),
-covering UTC year/day boundaries, leap days, invalid dates/times and the admin
-form submission payload from a browser set to America/New_York. The admin write
-was intercepted to inspect UTC values without creating demo inventory; this is
-not a database persistence test. Strict TypeScript, ESLint, production build and
-Docker frontend build passed; the updated frontend is running locally. Backend
-logic was unchanged, so its suite was not rerun.
-
-
-## Guest session checks and README sequence diagrams — 2026-12-21
-
-The session query skips /auth/me when the readable companion CSRF cookie is absent.
-That cookie is only a frontend hint; backend authorization remains authoritative.
-An HTTP 401 from a session check becomes cached anonymous state rather than a failed
-query that refetches on focus or mount. User and anonymous results stay fresh for
-one minute. API errors now retain their HTTP status so only 401 is handled this way;
-service and network failures remain errors.
-
-Executed: all 24 Playwright desktop/mobile cases passed (18.8s), including six new
-session cases covering zero guest identity requests, cached expired-session handling,
-login refresh and logout/reload. Existing live bidding, checkout, dates, theme and
-responsive cases also passed. Strict TypeScript, ESLint, production build and Docker
-frontend build passed. The rebuilt frontend is running locally. Backend behavior
-was unchanged, so its suite was not rerun. Incidental screenshot changes from demo
-inventory were discarded.
-
-Added eight implementation-based Mermaid sequence diagrams to README, covering
-catalogue filtering, authentication, bidding, SSE, closure/payment, checkout, AI
-search and admin/embedding/recommendation flows. All nine README Mermaid blocks
-(including the existing architecture diagram) parsed successfully with Mermaid 11.
-Validated README relative file links and balanced code fences. Parser dependencies
-were installed only in a temporary container directory, not added to the project.
+| Requirement | Coverage |
+|---|---|
+| Catalogue search/category/sorts, product details, listing types | Implemented |
+| At least 30 products / 4 categories | 36 products / 6 categories |
+| Signup/login and buyer/admin roles | Implemented and authorization tested |
+| Admin product and auction configuration | Implemented; unsafe auction edits rejected |
+| Bid increment, closure, reserve, anti-sniping and masked history | Implemented and tested |
+| Simultaneous equal bids cannot both succeed | PostgreSQL lock/uniqueness; 20-way service and HTTP tests |
+| Updates within two seconds and countdown | One-second SSE snapshots; two-browser tests |
+| My Wins and Pay Now | Item title and payment navigation; idempotent mock payment |
+| Cart, Buy Now, orders and stock | Implemented; checkout and stock races tested |
+| Two real visible AI features | Structured/semantic search and embedding recommendations |
+| Provider configuration, validation and failure fallback | Implemented; local inference and fallback exercised |
+| One-command startup, real DB, mobile UI and bid tests | Verified locally |
+| README / architecture / data model / trade-offs / next week | Included |
+| Seed: three test users, three auctions within ten minutes | Implemented; development timer-reset command included |
+| Git repository with genuine incremental history | Exists; latest working-tree changes still need a commit |
+| 5–8 minute screen recording | Not found in repository or supplied in the conversation |
+| Local LLM / Docker / offline bonus | Implemented; cached-image isolated-network restart checked |
+| Local-versus-hosted comparison bonus | Script included; hosted results unverified without credentials |
+| Proxy bidding / hosted-demo bonuses | Intentionally omitted |

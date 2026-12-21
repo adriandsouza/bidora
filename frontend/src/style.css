@@ -843,7 +843,7 @@ td a {
   margin: 5px 0 0;
 }
 .cart-row a,
-.order-row a {
+.order-row a:not(.button) {
   color: var(--link);
 }
 .order-row h3 {

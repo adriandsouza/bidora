@@ -9,6 +9,10 @@ RUN mkdir -p /data
 EXPOSE 8000
 CMD ["sh","entrypoint.sh"]
 
+FROM runtime AS debug
+RUN uv sync --frozen --no-dev --group debug
+CMD ["sh","entrypoint.sh","uv","run","python","-Xfrozen_modules=off","-m","debugpy","--listen","0.0.0.0:5678","-m","uvicorn","app.main:app","--host","0.0.0.0","--port","8000"]
+
 FROM runtime AS test
 RUN uv sync --frozen
 CMD ["uv","run","pytest","-q"]

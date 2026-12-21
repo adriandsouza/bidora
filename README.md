@@ -4,10 +4,15 @@ A local-first INR marketplace with fixed-price purchases, live auctions and prac
 AI-assisted discovery. The modular FastAPI backend uses PostgreSQL row locks for
 bids, stock allocation and closure; the React storefront updates through SSE.
 
+<details>
+<summary>Storefront screenshot</summary>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/desktop-dark.png">
   <img alt="Bidora marketplace" src="docs/screenshots/desktop.png">
 </picture>
+
+</details>
 
 ## Run
 
@@ -26,7 +31,6 @@ PostgreSQL data, models and the generated local JWT signing key.
 
 `docker compose up -d --build` starts in the background. To stop without deleting
 state: `docker compose down`. Never add `-v` unless you intend to delete demo data.
-The repository has no external push or hosted deployment.
 
 ## Appearance
 
@@ -67,9 +71,11 @@ ALLOWED_ORIGINS to your actual browser origin and set SEED_DEMO=false. The appli
 is a take-home demonstration, not a production payment processor.
 
 Generation and embeddings are independently configurable with AI_PROVIDER and
-EMBEDDING_PROVIDER (`ollama` or `hosted`). See [AI documentation](docs/ai.md) for model
-identity, hosted settings and timeout behavior. `/api/ai/status` reports readiness
-and embedding coverage. No hosted provider key is required for local operation.
+EMBEDDING_PROVIDER (`ollama` or `hosted`). Hosted configuration uses HOSTED_BASE_URL,
+HOSTED_API_KEY, HOSTED_LLM_MODEL and HOSTED_EMBEDDING_MODEL; see `.env.example`.
+The hosted service must support schema-constrained JSON and the configured embedding
+dimensions. `/api/ai/status` reports local model readiness and matching embedding
+coverage. No hosted provider key is required for local operation.
 
 ## Features
 
@@ -104,9 +110,37 @@ flowchart LR
  Backfill --> AI
 ```
 
-Domain tables and relationships, constraints/index rationale and module boundaries
-are documented in [architecture.md](docs/architecture.md). The ER diagram is there.
-Python follows explicit domain services rather than generic repository inheritance.
+Domain modules own authentication, catalogue queries, auctions, carts, orders and AI.
+Services own explicit transactions; PostgreSQL stores authoritative state. Python
+follows concrete domain services rather than generic repository inheritance.
+JWT cookies are HttpOnly, with Origin/CSRF validation for writes; logout revokes
+existing tokens by incrementing the user's token version.
+
+### Data model
+
+```mermaid
+erDiagram
+ USERS ||--o{ BIDS : submits
+ USERS ||--o| CARTS : owns
+ USERS ||--o{ ORDERS : owns
+ CATEGORIES ||--o{ PRODUCTS : groups
+ PRODUCTS ||--o{ PRODUCT_IMAGES : illustrates
+ PRODUCTS ||--o| AUCTIONS : lists
+ PRODUCTS ||--o| PRODUCT_EMBEDDINGS : describes
+ AUCTIONS ||--o{ BIDS : accepts
+ AUCTIONS ||--o| ORDERS : allocates_winner
+ CARTS ||--o{ CART_ITEMS : contains
+ PRODUCTS ||--o{ CART_ITEMS : referenced_by
+ ORDERS ||--|{ ORDER_ITEMS : snapshots
+ PRODUCTS ||--o{ ORDER_ITEMS : purchased_as
+```
+
+Money uses PostgreSQL NUMERIC(12,2) and Python Decimal, crossing JSON as strings.
+Orders snapshot titles, quantities and prices. Foreign keys and unique constraints
+enforce ownership, one cart per buyer, one auction per product and unique winner
+allocation. Checks enforce valid states, positive monetary values and at most one
+auction unit. Indexes cover category, price, creation time, owner/history lookups and
+open-auction deadlines. Timestamps are timezone-aware UTC, displayed in IST.
 
 ## Request flows
 
@@ -493,8 +527,6 @@ not held for the browser lifetime. Server timestamps correct countdown clock ske
 This deliberately favors a simple database-backed design over WebSockets. At larger
 scale, LISTEN/NOTIFY fanout would reduce repeated per-client reads.
 
-See [concurrency.md](docs/concurrency.md) for further details.
-
 ## Demo workflow
 
 The initial seed is idempotent. Three unbid furniture auctions initially end in
@@ -508,7 +540,60 @@ docker compose exec backend uv run python -m app.seed --reset-demo
 The reset only touches tagged unbid, unsold auctions and preserves unrelated data.
 It will not erase real accepted bids to recreate a timer. For a previously bid demo,
 create another short auction in the admin page. Follow the [seven-minute demo script](docs/demo-script.md).
-[Interview preparation](docs/interview-preparation.md) explains the design for Node.js engineers.
+
+## Optional Docker debugging
+
+Normal startup remains `docker compose up --build`; reviewers do not need Python,
+uv, debugger extensions or a debug configuration. The explicitly named
+`docker-compose.debug.yml` is not loaded automatically. Its separate image adds
+the pinned `debugpy` dependency without adding it to the normal runtime image.
+
+Start the full application with optional backend debugging enabled:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d --build
+```
+
+Open the repository root in VS Code. Install Microsoft's **Python** and **Python
+Debugger** extensions. In Run and Debug, select **Bidora: attach to Docker backend**
+and press **F5**. The checked-in [.vscode/launch.json](.vscode/launch.json) maps local
+`backend/` files to `/app` inside the container. The debugger port is published only
+on `127.0.0.1:5678`; the website stays at **http://localhost:8080**. The backend starts
+without waiting for attachment, using the usual migrations, seeding and persistent
+signing key. Existing database/model volumes and the other services are reused.
+Start the full stack with this command even after stopping a previous session;
+adding `backend` at the end starts only that service and PostgreSQL, not the website.
+
+To try a breakpoint:
+
+1. Open [catalogue/admin.py](backend/app/catalogue/admin.py) and click the gutter
+   beside the first executable line inside `list_products()`.
+2. Attach the debugger, sign in as admin and open **Catalogue management**.
+3. Inspect variables or hover over them when the request pauses. Use **F10** to
+   step over, **F11** to step into and **F5** to continue. The browser request waits
+   while paused. A breakpoint in a worker needs a separate worker debugger; this
+   configuration attaches only to the HTTP backend.
+
+Application source is bind-mounted from `backend/app` for debugging. Automatic reload
+is intentionally disabled to keep a single process and stable breakpoint attachment.
+After editing Python, stop the debugger, restart the backend and attach again:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.debug.yml restart backend
+```
+
+Workers keep running and auction deadlines keep advancing while the backend is
+paused; start with catalogue queries. A long pause can also make the backend health
+check fail until execution resumes. The first debug image build downloads debugpy;
+subsequent starts can reuse the built image offline.
+
+To return to the ordinary runtime, stop the debugger and run:
+
+```sh
+docker compose up -d --build
+```
+
+This removes the backend's debug-port mapping and source mount without deleting data.
 
 ## Tests and verification
 
@@ -555,11 +640,11 @@ The UI tests also prohibit external asset requests.
 
 Actual executed checks and their limits are recorded in [verification.md](docs/verification.md).
 Screenshots are real Playwright captures, not mockups. GitHub Actions is configured;
-its remote execution has not been observed because this repository has not been pushed.
+its remote execution has not been verified.
 
 ## AI, offline operation and limitations
 
-Both mandatory AI features ran against real local inference: structured search
+The two selected AI features ran against real local inference: structured search
 returned an INR ceiling of 50000 for “red leather sofa under 50k”, and all 36 products
 received real embeddings. Similar-product retrieval returned actual stored products.
 Stopping Ollama was tested: ordinary keyword search continued with a fallback indicator.
@@ -568,8 +653,10 @@ remains usable and the budget is configurable.
 
 After image/model/dependency downloads and Docker builds, `docker compose up -d`
 reuses local images and volumes. Fonts, photographs and browser code are bundled.
-An external-request-blocking browser test verifies storefront assets; a complete
-machine-disconnected restart has not been performed. Hosted operation needs internet.
+External-request-blocking browser tests verify storefront and locally bundled Swagger
+assets. A cached-image restart on an internal Docker network with blocked internet
+egress was verified; a complete machine-disconnected restart remains unverified.
+Hosted operation needs internet.
 
 Known trade-offs: exact vector scans suit this catalogue; SSE currently polls the DB;
 orders have mock payments without shipping/tax/refund flows or payment-expiry policy;
@@ -577,7 +664,28 @@ photos are representative and some listings share category imagery; product gall
 support multiple stored images but the admin form currently selects one local image;
 admin specifications use an editable JSON object. Proxy bidding and the optional
 listing assistant are not implemented. Hosted inference is implemented but unverified
-without credentials. See [AI docs](docs/ai.md) for the reproducible benchmark command.
+without credentials. The full scope/evidence checklist is in
+[verification.md](docs/verification.md).
+
+Generation and embeddings use separate Python Protocols. Product embeddings include
+canonical title, description, category, specifications and tags. Source fingerprints
+skip unchanged products; a locked source recheck prevents stale writes after edits.
+Retrieval selects only matching provider/model identities and dimensions, so models
+are never mixed. Missing vectors fall back to category recommendations. HTTPX uses
+bounded retries and timeouts; the whole search has a configurable 10-second budget.
+Cold model loading can exceed that budget, so warm inference before recording or
+adjust AI_TIMEOUT_SECONDS after measuring. Keep hosted model identifiers distinct
+when changing deployments so embeddings are regenerated.
+
+The optional reproducible benchmark measures inference latency and schema validity:
+
+```sh
+docker compose exec backend uv run python -m app.ai.benchmark --runs 3
+```
+
+Hosted comparison runs only when HOSTED_API_KEY is configured. These measurements
+do not substitute for checking semantic relevance; existing local observations are
+in `docs/benchmark-local.json`.
 
 With another week: expand end-to-end authorization/admin cases, add bounded login
 throttling and password-work offloading, tracing/metrics, richer image management,
@@ -599,11 +707,11 @@ fully tested deterministic resolution design.
 | Structured search and recommendations | Real local inference and pgvector retrieval verified |
 | Hosted AI adapter | Implemented; unverified without credentials |
 | Compose, seed, models and persistence | Built and started; migrations, seed and 36 embeddings verified |
-| Frontend quality | Strict TS, ESLint, build and 24 desktop/mobile browser cases pass |
+| Frontend quality | Strict TS, ESLint, build and 30 desktop/mobile browser cases pass |
 | CI | Configured; remote execution unverified |
-| Offline operation | Local assets verified with external requests blocked; full disconnected restart unverified |
+| Offline operation | Storefront/Swagger assets and isolated-network container restart verified; physical disconnection unverified |
 | Documentation and benchmark | Included; measured local results committed |
-| Proxy bidding / proxy configuration schema | Optional bonus not implemented |
+| Proxy bidding | Optional bonus intentionally omitted |
 | Seller listing assistant | Optional feature not implemented |
 
 Before submission: review the documented UI/data trade-offs, record the demo with
