@@ -38,8 +38,21 @@ export function SearchForm() {
 export function Home() {
   const { data, error, isPending, refetch } = useQuery({
     queryKey: ["featured"],
-    queryFn: () => api<SearchResult>("/products?size=8"),
+    queryFn: () =>
+      api<SearchResult>("/products?size=8&listing_type=FIXED_PRICE"),
   });
+  const categories = useQuery({
+    queryKey: ["categories"],
+    queryFn: () => api<Category[]>("/categories"),
+  });
+  const categoryImages: Record<string, string> = {
+    Furniture: "chair",
+    Electronics: "electronics",
+    Watches: "watches",
+    "Home & Living": "home",
+    Outdoors: "backpack",
+    Collectibles: "chess",
+  };
   return (
     <>
       <section className="hero">
@@ -48,16 +61,15 @@ export function Home() {
           <h1>
             Your next favourite.
             <br />
-            <em>At your kind of price.</em>
+            <span className="hero-subtitle">At your kind of price.</span>
           </h1>
           <p>
-            Discover beautiful essentials and unexpected finds.
-            <br />
+            Discover beautiful essentials and unexpected finds. <br />
             Buy it now, or make your next great bid.
           </p>
           <div className="hero-actions">
             <Button asChild>
-              <Link to="/catalogue">Explore the collection</Link>
+              <Link to="/catalogue">Shop the collection</Link>
             </Button>
             <Button variant="outline" asChild>
               <Link to="/auctions">
@@ -82,6 +94,24 @@ export function Home() {
             <Link to="/catalogue?category=Furniture">Discover furniture</Link>
           </div>
         </div>
+      </section>
+      <section className="category-strip" aria-label="Shop by category">
+        {categories.data?.map((category) => (
+          <Link
+            key={category.id}
+            to={"/catalogue?category=" + encodeURIComponent(category.name)}
+          >
+            <img
+              src={
+                "/images/" +
+                (categoryImages[category.name] ?? "furniture") +
+                ".jpg"
+              }
+              alt=""
+            />
+            <span>{category.name}</span>
+          </Link>
+        ))}
       </section>
       <div className="benefits">
         <span>

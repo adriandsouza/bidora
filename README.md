@@ -4,7 +4,10 @@ A local-first INR marketplace with fixed-price purchases, live auctions and prac
 AI-assisted discovery. The modular FastAPI backend uses PostgreSQL row locks for
 bids, stock allocation and closure; the React storefront updates through SSE.
 
-![Bidora desktop storefront](docs/screenshots/desktop.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/desktop-dark.png">
+  <img alt="Bidora marketplace" src="docs/screenshots/desktop.png">
+</picture>
 
 ## Run
 
@@ -24,6 +27,19 @@ PostgreSQL data, models and the generated local JWT signing key.
 `docker compose up -d --build` starts in the background. To stop without deleting
 state: `docker compose down`. Never add `-v` unless you intend to delete demo data.
 The repository has no external push or hosted deployment.
+
+## Appearance
+
+Use the moon/sun button in the header to switch between light and dark themes.
+The first visit follows the system appearance; explicit choices are saved locally
+and applied before the page paints on subsequent visits. The palette uses shared
+CSS variables across the storefront, forms, tables and auction/payment states.
+
+The design takes inspiration from Apple's restrained product presentation while
+retaining Bidora branding: centered typography, neutral surfaces, blue actions,
+compact translucent navigation and rounded photography. The homepage highlights
+available Buy Now products; the full catalogue and live-auction views retain all
+listing types. Fonts and images remain locally bundled.
 
 ## Local demonstration accounts
 

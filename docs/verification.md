@@ -94,3 +94,24 @@ disabled. Executed: 35 PostgreSQL backend tests passed (4.44s); 10 desktop/mobil
 browser tests passed (12.2s); TypeScript, lint, production build and Docker builds
 passed. Confirmed the deployed nginx binary reports 1.30.9. No PostgreSQL major
 upgrade or database-volume migration was performed.
+
+
+## Light/dark theme and storefront redesign — 2026-12-21
+
+Added a keyboard-accessible header toggle, system-aware initial appearance and
+local preference persistence with initialization before the first paint. Shared CSS
+color variables cover navigation, product cards, inputs, tables, errors, auction
+states and purchase pages. Local fonts and product photography remain unchanged.
+The homepage now highlights available fixed-price listings and includes category
+navigation; live auctions remain accessible from navigation and catalogue filters.
+
+Executed: 14 Playwright cases passed on desktop/mobile (15.5s), including persistence
+across reload/navigation, keyboard activation, dark-page overflow checks, bidding
+between light/dark browser contexts and declined/successful dark checkout. Strict
+TypeScript, ESLint, production build and frontend Docker image build passed.
+Inspected real light/dark screenshots; refreshed all four captures in screenshots/.
+No backend or database business logic was changed, so the backend suite was not rerun.
+
+The discovery test now selects a category with available stock instead of assuming
+Furniture always has inventory. Browser tests still consume demo inventory and
+create auction fixtures, as documented in the README.

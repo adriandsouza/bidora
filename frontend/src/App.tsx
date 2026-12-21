@@ -3,6 +3,7 @@ import { CheckCircle2, LogOut, Menu, ShoppingBag, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useNavigate } from "react-router-dom";
 import { api } from "./lib/api";
+import { ThemeToggle } from "./components/ThemeToggle";
 
 import { Notice, useUser } from "./lib/session";
 import { Admin, Editor } from "./pages/Administration";
@@ -39,7 +40,11 @@ export function Layout() {
           <Link className="logo" to="/">
             bidora<span>●</span>
           </Link>
-          <nav className={menu ? "open" : ""}>
+          <nav
+            id="primary-navigation"
+            aria-label="Main navigation"
+            className={menu ? "open" : ""}
+          >
             <NavLink to="/catalogue" onClick={() => setMenu(false)}>
               Discover
             </NavLink>
@@ -56,6 +61,7 @@ export function Layout() {
             {user?.role === "ADMIN" && <NavLink to="/admin">Admin</NavLink>}
           </nav>
           <div className="header-actions">
+            <ThemeToggle />
             <Link aria-label="Shopping bag" to="/cart">
               <ShoppingBag size={21} />
             </Link>
@@ -72,6 +78,8 @@ export function Layout() {
             <button
               className="mobile-menu"
               aria-label="Toggle navigation"
+              aria-expanded={menu}
+              aria-controls="primary-navigation"
               onClick={() => setMenu(!menu)}
             >
               {menu ? <X /> : <Menu />}
